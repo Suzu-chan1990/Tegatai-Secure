@@ -1,15 +1,15 @@
 <?php
 /*
  * Plugin Name: Tegatai Secure
- * Plugin URI: https://github.com/Suzu-chan1990/Tegatai-Secure
+ * Plugin URI: https://anime-mitsuketa.tokyo/
  * Description: Firewall, login protection with 2FA, anti-spam, scanners, server rules, encrypted database backups and IP ban sharing between your own sites.
- * Version: 2.2.11
+ * Version: 2.3.0
  * Author: Saguya
  * License: GPLv2 or later
  * Text Domain: tegatai-secure
  * Domain Path: /languages
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
- * Requires at least: 7.1
+ * Requires at least: 7.2
  * Requires PHP: 8.4
 */
 
@@ -185,7 +185,7 @@ function tegatai_install_db() {
 register_activation_hook( __FILE__, 'tegatai_install_db' );
 
 
-define( 'TEGATAI_VERSION', '2.2.11' );
+define( 'TEGATAI_VERSION', '2.3.0' );
 define( 'TEGATAI_FILE', __FILE__ );
 define( 'TEGATAI_PATH', plugin_dir_path( __FILE__ ) );
 define( 'TEGATAI_URL', plugin_dir_url( __FILE__ ) );
@@ -601,6 +601,7 @@ require_once TEGATAI_PATH . 'includes/session_guard.php';
 require_once TEGATAI_PATH . 'includes/user_history.php';
 
 
+require_once TEGATAI_PATH . 'includes/pq.php';
 if (file_exists(TEGATAI_PATH . 'includes/backup.php')) {
     require_once TEGATAI_PATH . 'includes/backup.php';
 }

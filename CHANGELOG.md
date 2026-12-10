@@ -1,3 +1,25 @@
+## [2.3.0] - Optional post-quantum keys for backups and The Hive
+
+### Added
+
+* **Post-quantum backups (TGB5):** new format `TGB5` = magic | X-Wing ciphertext (1120 bytes) | XChaCha20-Poly1305 secretstream. X-Wing (X25519 + ML-KEM-768, draft-connolly-cfrg-xwing-kem) encapsulates a fresh shared key to the public key; the stream key is `HKDF-SHA256(shared, info "tegatai-backup-tgb5")`; magic and ciphertext are authenticated with every chunk. Used for new backups while `tegatai-backup-pq-key.php` exists (`xwing_seed` and/or `xwing_public_key`, created with `wp tegatai backup-keygen --pq`, override `TEGATAI_BACKUP_PQ_KEY_FILE`). Order: TGB5, then TGB3 (X25519 key file), then TGB4 (`TEGATAI_BACKUP_SECRET`). TGB2/3/4 and v1 stay readable.
+* **The Hive protocol v3:** body `{"v":3,"msg":"<inner JSON>","sig_ed25519":…,"sig_mldsa65":…}`, header `X-Tegatai-Signature: pq-hybrid`. Ed25519 (over `"tegatai-hive-v3\0" . msg`) and ML-DSA-65 (FIPS 204, context `tegatai-hive-v3`) must both verify; Ed25519 is checked first, so only a valid classical signature of a known peer reaches ML-DSA. The inner JSON carries node, recipient, timestamp, request ID, the X-Wing ciphertext and the payload encrypted with XChaCha20-Poly1305-IETF (key `HKDF-SHA256(shared, info "tegatai-hive-v3-box")`, AD = context + ciphertext). Message size about 6.5 KB.
+* **Hive post-quantum key:** separate file `tegatai-hive-pq-key.php` with `ed25519_seed`, `mldsa65_seed`, `xwing_seed` (32 bytes each), created with `wp tegatai hive-keygen --pq`, override `TEGATAI_HIVE_PQ_KEY_FILE`. Peer lines `URL | pq:<base64 of Ed25519 pk | ML-DSA-65 vk | X-Wing pk>` (3200 bytes). `wp tegatai hive-pubkey --pq` prints the own line.
+* **Downgrade protection:** a peer with a `pq:` key is refused over v2 and v1. New option `pq_only` ("Post-quantum only"): v1/v2 messages are refused and peers without a pq key are not contacted.
+* **`wp tegatai pq-selftest`:** known-answer tests (values from PHP 8.3 and 8.6, cross-checked with an independent implementation), X-Wing and ML-DSA-65 round trips, tampered ciphertext / message / context rejected. The Backups tab and the Hive page show a warning when the cached self test fails.
+* **Library:** `lib/pqcrypto-compat` = paragonie/pqcrypto_compat at commit 7df98ed (ISC), only X-Wing, ML-KEM-768, ML-DSA-65 and their internals (no SLH-DSA, ML-DSA-44/87, ML-KEM-512/1024, no tests). Loaded on demand by a narrow autoloader (`ParagonIE\PQCrypto\`); a copy provided by another plugin is used if present. Needs 64-bit PHP and `sodium_crypto_scalarmult` (ext-sodium). Pure PHP, not independently audited; both uses are hybrid with X25519/Ed25519.
+
+### Changed
+
+* Hive page: new card "Post-Quantum Node Key (v3)", peer counter for v3/v2, larger peer field, badge v3, test connection reports the protocol.
+* Secrets tab: no `TEGATAI_BACKUP_SECRET` is proposed while a post-quantum backup key exists.
+* Plugin URI: https://anime-mitsuketa.tokyo/
+
+### Upgrade notes
+
+* Nothing changes until the new key files are created. Existing key files, backups and peer lines stay as they are.
+* New strings in the language files (de_DE, en_US).
+
 ## [2.2.11] - Secrets tab without secret values
 
 ### Security

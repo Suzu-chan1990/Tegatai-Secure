@@ -1,7 +1,7 @@
 #
 msgid ""
 msgstr ""
-"Project-Id-Version: Tegatai Secure 2.2.7\n"
+"Project-Id-Version: Tegatai Secure 2.3.0\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/tegatai-secure\n"
 "POT-Creation-Date: 2026-11-23T20:53:21+00:00\n"
 "PO-Revision-Date: 2026-11-23 12:55+0100\n"
@@ -3418,3 +3418,100 @@ msgstr "Befehl anzeigen (Sudo-PIN)"
 #: includes/admin.php
 msgid "The command contains secrets that are already in use. Define TEGATAI_SUDO_PIN (bcrypt hash) in wp-config.php first; see \"How to create the keys\" below."
 msgstr "Der Befehl enthält Secrets, die bereits verwendet werden. Lege zuerst TEGATAI_SUDO_PIN (bcrypt-Hash) in der wp-config.php an; siehe „How to create the keys“ weiter unten."
+
+#: includes/hive.php
+#, php-format
+msgid "%1$d post-quantum (v3) and %2$d Ed25519 (v2) of %3$d peers."
+msgstr "%1$d Post-Quanten (v3) und %2$d Ed25519 (v2) von %3$d Peers."
+
+#: includes/pq.php
+msgid "64-bit PHP is required."
+msgstr "64-Bit-PHP wird benötigt."
+
+#: includes/hive.php
+msgid "Nodes with a post-quantum key (v3) sign every message with Ed25519 and ML-DSA-65 and encrypt it with X-Wing (X25519 + ML-KEM-768). Nodes with only an Ed25519 key (v2) sign with Ed25519 and encrypt end to end; other nodes use HMAC-SHA256. Timestamps, request IDs and the signed recipient make messages replay-resistant."
+msgstr "Knoten mit Post-Quanten-Schlüssel (v3) signieren jede Nachricht mit Ed25519 und ML-DSA-65 und verschlüsseln sie mit X-Wing (X25519 + ML-KEM-768). Knoten nur mit Ed25519-Schlüssel (v2) signieren mit Ed25519 und verschlüsseln Ende-zu-Ende; andere Knoten nutzen HMAC-SHA256. Zeitstempel, Request-IDs und der signierte Empfänger schützen vor Wiederholung."
+
+#: includes/hive.php
+msgid "OK - post-quantum v3: Ed25519 + ML-DSA-65 verified, X-Wing encrypted"
+msgstr "OK – Post-Quanten v3: Ed25519 + ML-DSA-65 geprüft, mit X-Wing verschlüsselt"
+
+#: includes/hive.php
+msgid "One peer per line: \"URL | pq:public keys\" (post-quantum, v3), \"URL | ed25519:public key\" (v2; only public keys are stored with both) or \"URL\" (shared secret from the secrets file). Older \"URL | pair secret\" lines still work, but the pair secret is stored in the database. Peers with a key are only accepted with their signatures, pq peers only over v3."
+msgstr "Ein Peer pro Zeile: \"URL | pq:öffentliche Schlüssel\" (Post-Quanten, v3), \"URL | ed25519:öffentlicher Schlüssel\" (v2; bei beiden werden nur öffentliche Schlüssel gespeichert) oder \"URL\" (Shared Secret aus der Secrets-Datei). Ältere Zeilen \"URL | Paar-Secret\" funktionieren weiter, das Paar-Secret liegt dann aber in der Datenbank. Peers mit Schlüssel werden nur mit ihren Signaturen angenommen, pq-Peers nur über v3."
+
+#: includes/hive.php
+msgid "Only send to and accept from peers with a pq key (v3). Ed25519 and HMAC peers are neither contacted nor accepted."
+msgstr "Nur an Peers mit pq-Schlüssel (v3) senden und nur von ihnen annehmen. Ed25519- und HMAC-Peers werden weder angesprochen noch angenommen."
+
+#: includes/admin.php
+msgid "Only the public key is on this server: new backups are encrypted, but can only be downloaded decrypted with xwing_seed."
+msgstr "Nur der öffentliche Schlüssel liegt auf diesem Server: neue Backups werden verschlüsselt, lassen sich entschlüsselt aber nur mit xwing_seed herunterladen."
+
+#: includes/hive.php
+msgid "Optional: no post-quantum key yet."
+msgstr "Optional: noch kein Post-Quanten-Schlüssel."
+
+#: includes/admin.php
+msgid "Optional: post-quantum backups (X-Wing: X25519 + ML-KEM-768). New backups can then only be decrypted with this key file; older backups keep their keys. The bundled library (paragonie/pqcrypto_compat) is pure PHP and has not been independently audited; X-Wing also contains X25519, so the classical protection stays. Create the separate key file as the site's PHP-FPM user (not as root):"
+msgstr "Optional: Post-Quanten-Backups (X-Wing: X25519 + ML-KEM-768). Neue Backups lassen sich dann nur mit dieser Schlüsseldatei entschlüsseln; ältere Backups behalten ihre Schlüssel. Die mitgelieferte Bibliothek (paragonie/pqcrypto_compat) ist reines PHP und wurde nicht unabhängig geprüft; X-Wing enthält auch X25519, der klassische Schutz bleibt also. Lege die eigene Schlüsseldatei als PHP-FPM-User der Seite an (nicht als root):"
+
+#: includes/hive.php
+msgid "Post-Quantum Node Key (v3)"
+msgstr "Post-Quanten-Knotenschlüssel (v3)"
+
+#: includes/admin.php
+msgid "Post-quantum backup key loaded: new backups use X-Wing (X25519 + ML-KEM-768) + XChaCha20-Poly1305."
+msgstr "Post-Quanten-Backup-Schlüssel geladen: neue Backups nutzen X-Wing (X25519 + ML-KEM-768) + XChaCha20-Poly1305."
+
+#: includes/admin.php
+msgid "Post-quantum backups are not available on this server:"
+msgstr "Post-Quanten-Backups sind auf diesem Server nicht verfügbar:"
+
+#: includes/hive.php
+msgid "Post-quantum key loaded (Ed25519 + ML-DSA-65 + X-Wing)"
+msgstr "Post-Quanten-Schlüssel geladen (Ed25519 + ML-DSA-65 + X-Wing)"
+
+#: includes/hive.php
+msgid "Post-quantum keys are not available on this server:"
+msgstr "Post-Quanten-Schlüssel sind auf diesem Server nicht verfügbar:"
+
+#: includes/hive.php
+msgid "Post-quantum only"
+msgstr "Nur Post-Quanten"
+
+#: includes/hive.php
+msgid "Post-quantum only is on, but this peer has no post-quantum key."
+msgstr "„Nur Post-Quanten“ ist an, dieser Peer hat aber keinen Post-Quanten-Schlüssel."
+
+#: includes/hive.php
+msgid "Separate key file; the Ed25519 key stays for peers that are not switched yet. The bundled library (paragonie/pqcrypto_compat) is pure PHP and has not been independently audited; v3 always checks Ed25519 as well. Create it as the site's PHP-FPM user (not as root):"
+msgstr "Eigene Schlüsseldatei; der Ed25519-Schlüssel bleibt für Peers, die noch nicht umgestellt sind. Die mitgelieferte Bibliothek (paragonie/pqcrypto_compat) ist reines PHP und wurde nicht unabhängig geprüft; v3 prüft immer auch Ed25519. Als PHP-FPM-User der Seite anlegen (nicht als root):"
+
+#: includes/pq.php
+msgid "The PHP sodium extension is missing."
+msgstr "Die PHP-Erweiterung sodium fehlt."
+
+#: includes/pq.php
+msgid "The bundled library lib/pqcrypto-compat is missing."
+msgstr "Die mitgelieferte Bibliothek lib/pqcrypto-compat fehlt."
+
+#: includes/pq.php
+msgid "The post-quantum library could not be loaded."
+msgstr "Die Post-Quanten-Bibliothek konnte nicht geladen werden."
+
+#: includes/admin.php, includes/hive.php
+msgid "The post-quantum self test failed on this server: run \"wp tegatai pq-selftest\" as the PHP-FPM user."
+msgstr "Der Post-Quanten-Selbsttest ist auf diesem Server fehlgeschlagen: \"wp tegatai pq-selftest\" als PHP-FPM-User ausführen."
+
+#: includes/backup.php
+msgid "This backup needs the post-quantum backup key (xwing_seed), which is not on this server."
+msgstr "Dieses Backup braucht den Post-Quanten-Backup-Schlüssel (xwing_seed), der nicht auf diesem Server liegt."
+
+#: includes/hive.php
+msgid "This node has no post-quantum Hive key yet (see the Hive screen)."
+msgstr "Dieser Knoten hat noch keinen Post-Quanten-Hive-Schlüssel (siehe Hive-Seite)."
+
+#: includes/hive.php
+msgid "Use this line instead of the ed25519 line in the peer list of every other node that already runs Tegatai 2.3:"
+msgstr "Diese Zeile statt der ed25519-Zeile in die Peer-Liste jedes anderen Knotens eintragen, auf dem schon Tegatai 2.3 läuft:"

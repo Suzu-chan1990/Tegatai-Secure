@@ -586,7 +586,7 @@ class Tegatai_Admin {
                 $values[$name] = $legacy[$name];
                 $existing = true;
                 $needed = true;
-            } elseif ($name === 'TEGATAI_BACKUP_SECRET' && Tegatai_Backup::own_keys()['public'] === '') {
+            } elseif ($name === 'TEGATAI_BACKUP_SECRET' && Tegatai_Backup::own_keys()['public'] === '' && Tegatai_Backup::pq_keys()['public'] === '') {
                 $values[$name] = bin2hex(random_bytes(32));
                 $needed = true;
             } else {
@@ -1190,11 +1190,20 @@ class Tegatai_Admin {
         echo '</form>';
         // Encryption status: v3 key pair (like the Hive node key) or AES-256-GCM with TEGATAI_BACKUP_SECRET
         $bkeys = Tegatai_Backup::own_keys();
+        $pqkeys = Tegatai_Backup::pq_keys();
         echo '<hr style="margin:16px 0; border:0; border-top:1px solid #eee;">';
         echo '<label class="teg-switch-label">' . esc_html__('Encryption', 'tegatai-secure') . '</label>';
+        // Post-quantum key (TGB5) first: it is used for new backups whenever it is present
+        if ($pqkeys['public'] !== '') {
+            echo '<div style="padding:10px; background:#dcfce7; color:#15803d; border-radius:4px; border:1px solid #bbf7d0; font-size:12px; margin-top:6px;">⚛️ ' . esc_html__('Post-quantum backup key loaded: new backups use X-Wing (X25519 + ML-KEM-768) + XChaCha20-Poly1305.', 'tegatai-secure') . ($pqkeys['seed'] === '' ? ' ' . esc_html__('Only the public key is on this server: new backups are encrypted, but can only be downloaded decrypted with xwing_seed.', 'tegatai-secure') : '') . (Tegatai_PQ::selftest_ok() ? '' : '<br><strong style="color:#b91c1c;">' . esc_html__('The post-quantum self test failed on this server: run "wp tegatai pq-selftest" as the PHP-FPM user.', 'tegatai-secure') . '</strong>') . '</div>';
+        } elseif (!Tegatai_PQ::available()) {
+            echo '<div style="padding:10px; background:#f3f4f6; color:#374151; border-radius:4px; border:1px solid #e5e7eb; font-size:12px; margin-top:6px;">' . esc_html__('Post-quantum backups are not available on this server:', 'tegatai-secure') . ' ' . esc_html(Tegatai_PQ::reason()) . '</div>';
+        } else {
+            echo '<div style="padding:10px; background:#eff6ff; color:#1e3a8a; border-radius:4px; border:1px solid #bfdbfe; font-size:12px; margin-top:6px;">' . esc_html__('Optional: post-quantum backups (X-Wing: X25519 + ML-KEM-768). New backups can then only be decrypted with this key file; older backups keep their keys. The bundled library (paragonie/pqcrypto_compat) is pure PHP and has not been independently audited; X-Wing also contains X25519, so the classical protection stays. Create the separate key file as the site\'s PHP-FPM user (not as root):', 'tegatai-secure') . '<br><code style="word-break:break-all;">' . esc_html(Tegatai_Backup::pq_keygen_command()) . '</code></div>';
+        }
         if ($bkeys['public'] !== '') {
             echo '<div style="padding:10px; background:#dcfce7; color:#15803d; border-radius:4px; border:1px solid #bbf7d0; font-size:12px; margin-top:6px;">🔒 ' . esc_html__('Backup key loaded: X25519 + XChaCha20-Poly1305.', 'tegatai-secure') . ($bkeys['secret'] === '' ? ' ' . esc_html__('Only the public key is on this server: new backups are encrypted, but can only be downloaded decrypted with the private key.', 'tegatai-secure') : '') . '</div>';
-        } else {
+        } elseif ($pqkeys['public'] === '') {
             echo '<div style="padding:10px; background:#f3f4f6; color:#374151; border-radius:4px; border:1px solid #e5e7eb; font-size:12px; margin-top:6px;">' . esc_html__('No backup key pair: backups use XChaCha20-Poly1305 with a key derived from TEGATAI_BACKUP_SECRET (secrets file). For a key pair (recommended), run this on the server as the site\'s PHP-FPM user (not as root). Tegatai never writes key files itself:', 'tegatai-secure') . '<br><code style="word-break:break-all;">' . esc_html(Tegatai_Backup::keygen_command()) . '</code>' . (tegatai_secret('TEGATAI_BACKUP_SECRET') === '' ? '<br><strong style="color:#b91c1c;">' . esc_html__('Neither a key pair nor TEGATAI_BACKUP_SECRET is set: backups cannot be created yet.', 'tegatai-secure') . '</strong>' : '') . '</div>';
         }
         echo '</div>';

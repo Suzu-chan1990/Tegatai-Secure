@@ -1,10 +1,10 @@
 === Tegatai Secure ===
 Contributors: Saguya
 Tags: security, firewall, malware scanner, hardening, 2fa
-Requires at least: 7.1
-Tested up to: 7.2
+Requires at least: 7.2
+Tested up to: 7.3
 Requires PHP: 8.4
-Stable tag: 2.2.11
+Stable tag: 2.3.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -18,10 +18,11 @@ Rules that the web server can enforce are written to `tegatai-nginx.conf` (nginx
 
 = Requirements =
 
-* WordPress 7.1 or newer
+* WordPress 7.2 or newer
 * PHP 8.4 or newer with OpenSSL and sodium; zlib for the GeoIP database
 * nginx, Apache or LiteSpeed (Apache and LiteSpeed with mod_rewrite)
 * WP-CLI to create the Hive and backup keys
+* Optional post-quantum keys: 64-bit PHP (the code is bundled, no extension needed)
 
 = Features =
 
@@ -134,6 +135,7 @@ List of active bans with reason, source (this site or a Hive peer) and expiry; s
 
 * Database backups by hand or daily / weekly by WP-Cron; the newest 7 are kept
 * Always encrypted: with a public-key backup key (X25519, XChaCha20-Poly1305) or with a secret from the secrets file
+* Optional post-quantum backup key: X-Wing (X25519 + ML-KEM-768) in a separate key file
 * Consistent snapshot of InnoDB tables, low memory use (streamed in 1 MB chunks)
 * Download as a gzip SQL file that imports with `mysql` or phpMyAdmin
 
@@ -161,11 +163,11 @@ Protects your own endpoints (match by "contains", exact path or regex) with a st
 
 **The Hive** (separate page)
 
-Shares IP bans between your own WordPress sites. Messages are signed with Ed25519 and encrypted (X25519); sites without a key can use HMAC-SHA256. Per-peer rate limit, ban duration and a never-ban list; whitelisted, private and server IPs are never banned.
+Shares IP bans between your own WordPress sites. Messages are signed with Ed25519 and encrypted (X25519); with the optional post-quantum key (v3) they are signed with Ed25519 and ML-DSA-65 and encrypted with X-Wing (X25519 + ML-KEM-768). Sites without a key can use HMAC-SHA256. A switch limits the Hive to post-quantum peers. Per-peer rate limit, ban duration and a never-ban list; whitelisted, private and server IPs are never banned.
 
 **WP-CLI**
 
-`wp tegatai hive-keygen`, `wp tegatai hive-pubkey` and `wp tegatai backup-keygen`.
+`wp tegatai hive-keygen [--pq]`, `wp tegatai hive-pubkey [--pq]`, `wp tegatai backup-keygen [--pq]` and `wp tegatai pq-selftest`.
 
 = Data storage =
 
@@ -259,6 +261,19 @@ mkdir -p /var/www/example.com/secrets && chmod 700 /var/www/example.com/secrets 
 * **Keep a copy of the key file outside the server.** Without it the backups cannot be decrypted.
 * Optional: if the file only contains `public_key` (the `private_key` line removed and kept offline), the server can still write backups but cannot decrypt them. To download one decrypted, put the full file back for that time.
 
+**Post-quantum backup key (optional, since 2.3.0)**
+
+`wp tegatai backup-keygen --pq` prints a second, separate key file `tegatai-backup-pq-key.php` (the X25519 key file stays as it is). The Backups tab shows the command with the right paths:
+
+```bash
+mkdir -p /var/www/example.com/secrets && chmod 700 /var/www/example.com/secrets && (umask 077; wp tegatai backup-keygen --pq --path=/var/www/example.com/htdocs > /var/www/example.com/secrets/tegatai-backup-pq-key.php.new) && mv -n /var/www/example.com/secrets/tegatai-backup-pq-key.php.new /var/www/example.com/secrets/tegatai-backup-pq-key.php
+```
+
+* While this file is present, new backups use the format TGB5: X-Wing (X25519 + ML-KEM-768) gives a fresh shared key per backup, the data key is derived from it with HKDF-SHA256, the data itself is the same XChaCha20-Poly1305 stream.
+* Older backups keep their format and their key; keep the old key files as long as you need those backups.
+* The file holds a 32-byte seed (`xwing_seed`) and the public key. Without `xwing_seed` the server can still write backups but not decrypt them (seed kept offline). Other location: `define('TEGATAI_BACKUP_PQ_KEY_FILE', '/path/tegatai-backup-pq-key.php');`
+* **Keep a copy of this key file outside the server as well.**
+
 Without a backup key, backups use the same XChaCha20-Poly1305 chunks with a key derived from `TEGATAI_BACKUP_SECRET` (secrets file). Without either, no backup is written. Older backups (AES-256-GCM from 1.5 to 2.1.0, AES-256-CBC before 1.5) can still be downloaded. AES-256-GCM files are decrypted in memory (PHP has no streaming GCM); for a very large one, the download says how much memory it needs. Decrypted downloads go through a temporary `0600` file in the backup folder, which is deleted right after.
 
 = The Hive =
@@ -286,6 +301,20 @@ https://old-site.example | tg_hmac_pair-secret        (no key yet, HMAC)
 ```
 
 Sites can be switched one by one. To remove a site from the network, delete its line on the others. When all sites use keys, `TEGATAI_HIVE_SECRET` can be removed and strict peer mode switched on.
+
+**Post-quantum keys (protocol v3, optional, since 2.3.0)**
+
+`wp tegatai hive-keygen --pq` prints a separate key file `tegatai-hive-pq-key.php` with three 32-byte seeds (Ed25519, ML-DSA-65, X-Wing); the Ed25519 key file stays for peers that are not switched yet. Other location: `define('TEGATAI_HIVE_PQ_KEY_FILE', '/path/tegatai-hive-pq-key.php');`
+
+The Hive page and `wp tegatai hive-pubkey --pq` show the line for the other sites. It is long (about 4,300 characters) because it holds three public keys:
+
+```text
+https://site-a.example | pq:<public keys of site A>
+```
+
+* A peer with a `pq:` line is only accepted over v3, never over v2 or HMAC.
+* Switch peers one by one: a site can only use the `pq:` line of another site that runs 2.3.0 or newer and has created its post-quantum key.
+* "Post-quantum only" (Hive page) sends to and accepts from `pq:` peers only.
 
 = WP Masking =
 
@@ -319,9 +348,10 @@ Each `req_id` is accepted once. Since 1.4.2 the signature includes the method an
 = WP-CLI =
 
 ```bash
-wp tegatai hive-keygen [--replace]   # create the Hive key of this site
-wp tegatai hive-pubkey               # print the peer line of this site
-wp tegatai backup-keygen [--replace] # create the backup key of this site
+wp tegatai hive-keygen [--pq]        # print the Hive key file of this site (--pq: post-quantum key)
+wp tegatai hive-pubkey [--pq]        # print the peer line of this site
+wp tegatai backup-keygen [--pq]      # print the backup key file of this site (--pq: post-quantum key)
+wp tegatai pq-selftest               # check the post-quantum code with this PHP
 ```
 
 Run them as the PHP-FPM user of the site.
@@ -339,6 +369,10 @@ GeoIP lookups are local. Other services are only contacted when the matching fea
 = Where are the secrets stored? =
 
 In a PHP file outside the web root or in `wp-config.php`, never in the database, see "Installation → Secrets file". Tegatai only reads these files; keys for The Hive and for backups are printed by WP-CLI and written by you.
+
+= Is the post-quantum code audited? =
+
+The post-quantum algorithms come from the bundled library paragonie/pqcrypto_compat (ISC license, folder `lib/pqcrypto-compat`, only the parts for X-Wing, ML-KEM-768 and ML-DSA-65). It is written in pure PHP and has not been independently audited. That is why the feature is optional and always hybrid: X-Wing contains X25519, and Hive v3 checks Ed25519 next to ML-DSA-65. `wp tegatai pq-selftest` checks known answers, round trips and rejected manipulations on your server.
 
 = What happens when I deactivate the plugin? =
 
@@ -387,6 +421,7 @@ The web server maps the new paths back to the real files (static files only, nev
 
 = How are Hive messages protected? =
 
+* **v3 (post-quantum hybrid, optional):** every message is signed with Ed25519 and ML-DSA-65 (FIPS 204); both signatures must be valid. The payload is encrypted with XChaCha20-Poly1305 under a key from X-Wing (X25519 + ML-KEM-768, FIPS 203). The signatures are in the message body, not in a header. Both parts are hybrid, so the classical protection stays even if the post-quantum part had a flaw.
 * **v2 (Ed25519):** every site has its own key pair. Messages are signed with the private key; the other sites only know the public key. The payload (IP, reason, level) is encrypted with `crypto_box` (X25519, derived from the same keys).
 * Every message contains the recipient, a timestamp (±60 s) and a one-time request ID.
 * **v1 (HMAC-SHA256):** for sites without a key. A peer with an Ed25519 key is never accepted over HMAC.
@@ -421,6 +456,13 @@ GeoIP lookups are local. The plugin only contacts these services when the matchi
 11. IP Prison
 
 == Changelog ==
+
+= 2.3.0 =
+* Post-quantum backups (optional): new backup format TGB5 with X-Wing (X25519 + ML-KEM-768). Key file tegatai-backup-pq-key.php, created with wp tegatai backup-keygen --pq; older backups and key files stay unchanged.
+* The Hive protocol v3 (optional): messages signed with Ed25519 and ML-DSA-65 (both must be valid) and encrypted with X-Wing. Separate key file tegatai-hive-pq-key.php (wp tegatai hive-keygen --pq), peer lines "URL | pq:…". A pq peer is never accepted over v2 or HMAC. New switch "Post-quantum only".
+* New WP-CLI command wp tegatai pq-selftest; status lines in the Backups tab and on the Hive page.
+* Bundled library paragonie/pqcrypto_compat (ISC), only the parts that are used. Pure PHP, not independently audited; both uses are hybrid with the existing X25519/Ed25519.
+* Plugin URI: https://anime-mitsuketa.tokyo/
 
 = 2.2.11 =
 * Secrets tab: the command for the secrets file is no longer part of the page. It is only offered when something has to be done (file missing, values from an older version in the database, no backup secret yet) and is loaded from the server after the Sudo PIN. A complete secrets file shows no values at all.
@@ -509,6 +551,9 @@ GeoIP lookups are local. The plugin only contacts these services when the matchi
 Older versions: see the [full changelog](https://github.com/Suzu-chan1990/Tegatai-Secure).
 
 == Upgrade Notice ==
+
+= 2.3.0 =
+Optional post-quantum keys for backups and The Hive (v3). Nothing changes until you create the new key files; existing keys and backups stay as they are.
 
 = 2.2.11 =
 The Secrets tab no longer shows secret values in the page; the file command needs the Sudo PIN.

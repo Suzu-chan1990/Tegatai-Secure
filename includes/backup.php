@@ -12,9 +12,12 @@ if ( ! defined( 'ABSPATH' ) ) { exit; }
  * and written to a temporary file, which is only renamed to its final name when everything
  * succeeded. Backups are never written unencrypted (fail closed).
  *
- * Formats written:
+ * Formats written (first one whose key is present):
+ *   TGB5  post-quantum key (wp tegatai backup-keygen --pq): X-Wing (X25519 + ML-KEM-768)
+ *         encapsulation to the public key, file key derived from the shared key with HKDF,
+ *         data in XChaCha20-Poly1305 secretstream chunks
  *   TGB3  backup key pair (wp tegatai backup-keygen): random file key sealed to the X25519
- *         public key, data in XChaCha20-Poly1305 secretstream chunks
+ *         public key, same secretstream
  *   TGB4  no key pair: same secretstream, key derived from TEGATAI_BACKUP_SECRET
  * Formats still read: TGB2 (AES-256-GCM, Tegatai 1.5 to 2.1.0) and v1 (AES-256-CBC, before 1.5).
  */
@@ -24,6 +27,7 @@ class Tegatai_Backup {
     const ENC_MAGIC    = 'TGB2';
     const ENC_MAGIC_V3 = 'TGB3';
     const ENC_MAGIC_V4 = 'TGB4';
+    const ENC_MAGIC_V5 = 'TGB5';
     const CHUNK        = 1048576;
     const INSERT_BATCH = 524288;
     const TMP_PREFIX   = 'tmp_';
@@ -144,6 +148,70 @@ class Tegatai_Backup {
             . ' && mv -n ' . $sh($file . '.new') . ' ' . $sh($file);
     }
 
+    // --- Post-quantum backup key (TGB5, X-Wing) ---
+
+    /**
+     * Separate key file next to tegatai-secrets.php; the X25519 key file stays as it is.
+     * '' while neither TEGATAI_SECRETS_FILE nor TEGATAI_BACKUP_PQ_KEY_FILE is set.
+     */
+    public static function pq_key_file() {
+        if (defined('TEGATAI_BACKUP_PQ_KEY_FILE')) return (string) TEGATAI_BACKUP_PQ_KEY_FILE;
+        $secrets = tegatai_secrets_file();
+        return $secrets === '' ? '' : dirname($secrets) . '/tegatai-backup-pq-key.php';
+    }
+
+    /**
+     * X-Wing keys from the post-quantum key file: ['public' => 1216 bytes or '', 'seed' => 32 bytes or ''].
+     * A file with only 'xwing_public_key' can encrypt but not decrypt (seed kept offline).
+     * Tegatai never creates this key on its own.
+     */
+    public static function pq_keys() {
+        static $keys = null;
+        if ($keys !== null) return $keys;
+        $keys = ['public' => '', 'seed' => ''];
+        $file = self::pq_key_file();
+        if ($file === '' || !@is_file($file) || !Tegatai_PQ::available()) return $keys;
+        $data = Tegatai_PQ::read_key_file($file, ['xwing_seed' => Tegatai_PQ::SEED_BYTES, 'xwing_public_key' => Tegatai_PQ::XWING_PK_BYTES]);
+        try {
+            if ($data['xwing_seed'] !== '') {
+                $keys['seed']   = $data['xwing_seed'];
+                $keys['public'] = Tegatai_PQ::xwing_public($data['xwing_seed']);
+            } elseif ($data['xwing_public_key'] !== '') {
+                $keys['public'] = $data['xwing_public_key'];
+            }
+        } catch (\Throwable $e) {
+            $keys = ['public' => '', 'seed' => ''];
+        }
+        return $keys;
+    }
+
+    /**
+     * Creates a new X-Wing seed and returns the content of the key file (printed by
+     * "wp tegatai backup-keygen --pq"; Tegatai never writes key files itself).
+     *
+     * @return string|WP_Error
+     */
+    public static function new_pq_key_file_content() {
+        if (!Tegatai_PQ::available()) return new WP_Error('pq', Tegatai_PQ::reason());
+        $seed = random_bytes(Tegatai_PQ::SEED_BYTES);
+        try {
+            $pk = Tegatai_PQ::xwing_public($seed);
+        } catch (\Throwable $e) {
+            return new WP_Error('pq', $e->getMessage());
+        }
+        $php = "<?php\n// Tegatai post-quantum backup key (X-Wing: X25519 + ML-KEM-768) of " . home_url() . ". Without xwing_seed the backups cannot be decrypted: keep a copy in a safe place.\n"
+             . "// xwing_public_key alone is enough to create backups; remove xwing_seed from the server copy to keep it offline.\n"
+             . "if ( ! defined( 'ABSPATH' ) ) exit;\n"
+             . "return [ 'xwing_seed' => '" . base64_encode($seed) . "', 'xwing_public_key' => '" . base64_encode($pk) . "', 'created' => '" . gmdate('c') . "' ];\n";
+        if (function_exists('sodium_memzero')) sodium_memzero($seed);
+        return $php;
+    }
+
+    // Shell command (run as the site's PHP-FPM user) that creates the post-quantum key file without overwriting one.
+    public static function pq_keygen_command() {
+        return Tegatai_PQ::keygen_shell(self::pq_key_file(), 'tegatai backup-keygen --pq');
+    }
+
     // --- Creating a backup ---
 
     /**
@@ -177,7 +245,8 @@ class Tegatai_Backup {
         if (function_exists('set_time_limit')) @set_time_limit(0); // phpcs:ignore Squiz.PHP.DiscouragedFunctions.Discouraged -- a large database takes longer than the default time limit
 
         $keys = self::own_keys();
-        if ($keys['public'] === '' && $this->get_encryption_key() === '') {
+        $pq   = self::pq_keys();
+        if ($pq['public'] === '' && $keys['public'] === '' && $this->get_encryption_key() === '') {
             return new WP_Error('nokey', __('No backup key: create the backup key file or set TEGATAI_BACKUP_SECRET in the secrets file (see the Backups and Secrets tabs).', 'tegatai-secure'));
         }
         $hash = bin2hex(random_bytes(4));
@@ -191,9 +260,13 @@ class Tegatai_Backup {
         if (!$fh) return new WP_Error('open', 'Temporary file could not be created in ' . $this->backup_dir);
 
         try {
-            $stream = $keys['public'] !== ''
-                ? Tegatai_Backup_Stream::sealed($fh, $keys['public'])
-                : Tegatai_Backup_Stream::symmetric($fh, $this->derive_key('stream'));
+            if ($pq['public'] !== '') {
+                $stream = Tegatai_Backup_Stream::pq($fh, $pq['public']);
+            } elseif ($keys['public'] !== '') {
+                $stream = Tegatai_Backup_Stream::sealed($fh, $keys['public']);
+            } else {
+                $stream = Tegatai_Backup_Stream::symmetric($fh, $this->derive_key('stream'));
+            }
             $this->dump_database($stream, $type);
             $stream->finish();
             if (!fflush($fh)) throw new RuntimeException('Writing the backup file failed.');
@@ -535,9 +608,17 @@ class Tegatai_Backup {
     private function decrypt_stream($in, $src, $dst, &$out) {
         $magic = (string) fread($in, 4);
 
-        if ($magic === self::ENC_MAGIC_V3 || $magic === self::ENC_MAGIC_V4) {
+        if ($magic === self::ENC_MAGIC_V3 || $magic === self::ENC_MAGIC_V4 || $magic === self::ENC_MAGIC_V5) {
             if (!self::sodium_available()) return new WP_Error('sodium', 'The PHP sodium extension is missing.');
-            if ($magic === self::ENC_MAGIC_V3) {
+            if ($magic === self::ENC_MAGIC_V5) {
+                if (!Tegatai_PQ::available()) return new WP_Error('pq', Tegatai_PQ::reason());
+                $pq = self::pq_keys();
+                if ($pq['seed'] === '') return new WP_Error('nokey', __('This backup needs the post-quantum backup key (xwing_seed), which is not on this server.', 'tegatai-secure'));
+                $ct = (string) fread($in, Tegatai_PQ::XWING_CT_BYTES);
+                if (strlen($ct) !== Tegatai_PQ::XWING_CT_BYTES) return false;
+                $file_key = Tegatai_Backup_Stream::pq_file_key(Tegatai_PQ::xwing_decaps($pq['seed'], $ct));
+                $ad = $magic . $ct;
+            } elseif ($magic === self::ENC_MAGIC_V3) {
                 $keys = self::own_keys();
                 if ($keys['secret'] === '') return new WP_Error('nokey', __('This backup needs the private backup key, which is not on this server.', 'tegatai-secure'));
                 $seal_len = SODIUM_CRYPTO_BOX_SEALBYTES + SODIUM_CRYPTO_SECRETSTREAM_XCHACHA20POLY1305_KEYBYTES;
@@ -667,6 +748,22 @@ class Tegatai_Backup_Stream {
         return $s;
     }
 
+    /** TGB5: X-Wing encapsulation to the post-quantum public key, file key derived from the shared key. */
+    public static function pq($fh, $public_key) {
+        $e = Tegatai_PQ::xwing_encaps($public_key);
+        $file_key = self::pq_file_key($e['key']);
+        $s = new self($fh, Tegatai_Backup::ENC_MAGIC_V5 . $e['ct'], $file_key);
+        sodium_memzero($file_key);
+        return $s;
+    }
+
+    /** Secretstream key of a TGB5 backup from the X-Wing shared key (HKDF-SHA256, own label). */
+    public static function pq_file_key($shared) {
+        $key = hash_hkdf('sha256', $shared, SODIUM_CRYPTO_SECRETSTREAM_XCHACHA20POLY1305_KEYBYTES, 'tegatai-backup-tgb5');
+        if (function_exists('sodium_memzero')) sodium_memzero($shared);
+        return $key;
+    }
+
     /** TGB4: key derived from TEGATAI_BACKUP_SECRET. */
     public static function symmetric($fh, $key) {
         return new self($fh, Tegatai_Backup::ENC_MAGIC_V4, $key);
@@ -778,12 +875,21 @@ if (defined('WP_CLI') && WP_CLI) {
      * Redirect the output into the key file; Tegatai does not write it itself. Keep a copy of
      * the file in a safe place: without it the backups cannot be decrypted. Example:
      *   (umask 077; wp tegatai backup-keygen > /path/secrets/tegatai-backup-key.php.new) && mv -n /path/secrets/tegatai-backup-key.php.new /path/secrets/tegatai-backup-key.php
+     *
+     * With --pq it creates the post-quantum key (X-Wing) for the separate file
+     * tegatai-backup-pq-key.php instead; new backups then use the format TGB5.
+     *
+     * ## OPTIONS
+     *
+     * [--pq]
+     * : Create the post-quantum key (X-Wing: X25519 + ML-KEM-768).
      */
-    WP_CLI::add_command('tegatai backup-keygen', function () {
-        $r = Tegatai_Backup::new_key_file_content();
+    WP_CLI::add_command('tegatai backup-keygen', function ($args, $assoc_args) {
+        $pq = !empty($assoc_args['pq']);
+        $r = $pq ? Tegatai_Backup::new_pq_key_file_content() : Tegatai_Backup::new_key_file_content();
         if (is_wp_error($r)) WP_CLI::error($r);
         WP_CLI::line(rtrim($r, "\n"));
         // Hint goes to STDERR, so it does not end up in the redirected key file
-        WP_CLI::warning('Backup key created. Keep a copy of the key file outside the server.');
+        WP_CLI::warning(($pq ? 'Post-quantum backup key' : 'Backup key') . ' created. Keep a copy of the key file outside the server.');
     });
 }

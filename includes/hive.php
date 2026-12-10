@@ -45,7 +45,11 @@ class Tegatai_Hive {
     }
 
     /**
-     * Peers are configured one per line as "URL", "URL | pair-secret" or "URL | ed25519:<public key>".
+     * Peers are configured one per line as "URL", "URL | pair-secret", "URL | ed25519:<public key>"
+     * or "URL | pq:<public keys>".
+     * - pq (protocol v3, post-quantum hybrid): every message is signed with Ed25519 and ML-DSA-65
+     *   (both must verify) and encrypted with X-Wing (X25519 + ML-KEM-768). The key token holds the
+     *   peer's three public keys (Ed25519 | ML-DSA-65 | X-Wing, 3200 bytes, base64).
      * - ed25519 (protocol v2): the peer signs with its own private key; this node only knows the
      *   public key. A compromised peer can never impersonate another node, and messages are
      *   encrypted end to end (X25519 derived from the same keys).
@@ -64,7 +68,13 @@ class Tegatai_Hive {
             if (!$url) continue;
             $second = isset($parts[1]) ? $parts[1] : '';
             $pubkey = '';
-            if (stripos($second, 'ed25519:') === 0) {
+            $pq = null;
+            if (stripos($second, 'pq:') === 0) {
+                $pq = self::decode_pq_public_key(substr($second, 3));
+                if ($pq === null) continue; // invalid key: never fall back to a weaker mode
+                $pubkey = $pq['ed'];
+                $second = '';
+            } elseif (stripos($second, 'ed25519:') === 0) {
                 $pubkey = self::decode_public_key(substr($second, 8));
                 if ($pubkey === '') continue; // invalid key: never fall back to a weaker mode
                 $second = '';
@@ -72,7 +82,8 @@ class Tegatai_Hive {
             $peers[self::normalize_node($url)] = [
                 'url'    => untrailingslashit($url),
                 'secret' => $second,
-                'pubkey' => $pubkey,
+                'pubkey' => $pubkey, // Ed25519 key (v2, and the classical half of v3)
+                'pq'     => $pq,     // null or ['ed', 'mldsa', 'xwing'] (v3)
             ];
         }
         return $peers;
@@ -140,6 +151,102 @@ class Tegatai_Hive {
         if (!self::sodium_available()) return '';
         $raw = base64_decode(trim((string) $b64), true);
         return (is_string($raw) && strlen($raw) === SODIUM_CRYPTO_SIGN_PUBLICKEYBYTES) ? $raw : '';
+    }
+
+    // --- Post-quantum node key (protocol v3) ---
+
+    const PQ_CTX = 'tegatai-hive-v3';
+
+    /**
+     * Separate post-quantum key file next to tegatai-secrets.php; the Ed25519 key file stays as
+     * it is. '' while neither TEGATAI_SECRETS_FILE nor TEGATAI_HIVE_PQ_KEY_FILE is set.
+     */
+    public static function pq_key_file() {
+        if (defined('TEGATAI_HIVE_PQ_KEY_FILE')) return (string) TEGATAI_HIVE_PQ_KEY_FILE;
+        $secrets = tegatai_secrets_file();
+        return $secrets === '' ? '' : dirname($secrets) . '/tegatai-hive-pq-key.php';
+    }
+
+    /**
+     * Seeds of this node's v3 keys or null: ['ed_sk' => 64-byte Ed25519 secret key,
+     * 'ed_pk' => 32 bytes, 'mldsa' => 32-byte seed, 'xwing' => 32-byte seed].
+     * Read from the key file written by "wp tegatai hive-keygen --pq"; never created by Tegatai.
+     */
+    public static function pq_own_keys() {
+        static $keys = false;
+        if ($keys !== false) return $keys;
+        $keys = null;
+        if (!self::sodium_available() || !Tegatai_PQ::available()) return $keys;
+        $data = Tegatai_PQ::read_key_file(self::pq_key_file(), [
+            'ed25519_seed' => Tegatai_PQ::SEED_BYTES,
+            'mldsa65_seed' => Tegatai_PQ::SEED_BYTES,
+            'xwing_seed'   => Tegatai_PQ::SEED_BYTES,
+        ]);
+        if ($data['ed25519_seed'] === '' || $data['mldsa65_seed'] === '' || $data['xwing_seed'] === '') return $keys;
+        $pair = sodium_crypto_sign_seed_keypair($data['ed25519_seed']);
+        $keys = [
+            'ed_sk' => sodium_crypto_sign_secretkey($pair),
+            'ed_pk' => sodium_crypto_sign_publickey($pair),
+            'mldsa' => $data['mldsa65_seed'],
+            'xwing' => $data['xwing_seed'],
+        ];
+        sodium_memzero($pair);
+        return $keys;
+    }
+
+    /** Public key token of this node as "pq:<base64>" or ''. */
+    public static function own_pq_public_key() {
+        $k = self::pq_own_keys();
+        if ($k === null) return '';
+        try {
+            return 'pq:' . base64_encode($k['ed_pk'] . Tegatai_PQ::mldsa_public($k['mldsa']) . Tegatai_PQ::xwing_public($k['xwing']));
+        } catch (\Throwable $e) {
+            return '';
+        }
+    }
+
+    /** ['ed' => 32, 'mldsa' => 1952, 'xwing' => 1216 bytes] from a "pq:" token, or null. */
+    private static function decode_pq_public_key($b64) {
+        $raw = base64_decode(preg_replace('/\s+/', '', (string) $b64), true);
+        $ed = 32; // Ed25519 public key (literal: the sodium constants may be missing)
+        if (!is_string($raw) || strlen($raw) !== $ed + Tegatai_PQ::MLDSA_VK_BYTES + Tegatai_PQ::XWING_PK_BYTES) return null;
+        return [
+            'ed'    => substr($raw, 0, $ed),
+            'mldsa' => substr($raw, $ed, Tegatai_PQ::MLDSA_VK_BYTES),
+            'xwing' => substr($raw, $ed + Tegatai_PQ::MLDSA_VK_BYTES),
+        ];
+    }
+
+    /**
+     * Creates new v3 seeds and returns the key file content plus the public key token.
+     *
+     * @return array{php:string,public:string}|WP_Error
+     */
+    public static function new_pq_key_file_content() {
+        if (!self::sodium_available()) return new WP_Error('sodium', 'The PHP sodium extension is missing.');
+        if (!Tegatai_PQ::available()) return new WP_Error('pq', Tegatai_PQ::reason());
+        $ed = random_bytes(Tegatai_PQ::SEED_BYTES);
+        $ml = random_bytes(Tegatai_PQ::SEED_BYTES);
+        $xw = random_bytes(Tegatai_PQ::SEED_BYTES);
+        try {
+            $pair = sodium_crypto_sign_seed_keypair($ed);
+            $public = 'pq:' . base64_encode(sodium_crypto_sign_publickey($pair) . Tegatai_PQ::mldsa_public($ml) . Tegatai_PQ::xwing_public($xw));
+            sodium_memzero($pair);
+        } catch (\Throwable $e) {
+            return new WP_Error('pq', $e->getMessage());
+        }
+        $php = "<?php\n// Tegatai Hive post-quantum key (Ed25519 + ML-DSA-65 + X-Wing) of " . home_url() . ". Never share or copy this file to another site.\n"
+             . "if ( ! defined( 'ABSPATH' ) ) exit;\n"
+             . "return [ 'ed25519_seed' => '" . base64_encode($ed) . "', 'mldsa65_seed' => '" . base64_encode($ml) . "', 'xwing_seed' => '" . base64_encode($xw) . "', 'created' => '" . gmdate('c') . "' ];\n";
+        sodium_memzero($ed);
+        sodium_memzero($ml);
+        sodium_memzero($xw);
+        return ['php' => $php, 'public' => $public];
+    }
+
+    // Shell command (run as the site's PHP-FPM user) that creates the post-quantum key file without overwriting one.
+    public static function pq_keygen_command() {
+        return Tegatai_PQ::keygen_shell(self::pq_key_file(), 'tegatai hive-keygen --pq');
     }
 
     /**
@@ -245,6 +352,18 @@ class Tegatai_Hive {
         $peers = self::get_peers($ops);
         $peer = ($claimed_node !== '' && isset($peers[$claimed_node])) ? $peers[$claimed_node] : null;
 
+        if ($signature === 'pq-hybrid') {
+            return $this->receive_v3($raw_body, $claimed_node, $peer, $ops);
+        }
+        // Post-quantum only: v1 and v2 messages are refused
+        if (!empty($ops['pq_only'])) {
+            return new WP_Error('unauthorized', 'This node only accepts post-quantum (v3) messages.', ['status' => 403]);
+        }
+        // A peer with a post-quantum key must never be accepted over v2 or v1 (downgrade)
+        if ($peer && !empty($peer['pq'])) {
+            return new WP_Error('unauthorized', 'This peer uses post-quantum keys; only v3 messages are accepted.', ['status' => 403]);
+        }
+
         if (stripos($signature, 'ed25519:') === 0) {
             return $this->receive_v2($raw_body, substr($signature, 8), $claimed_node, $peer, $ops);
         }
@@ -345,7 +464,81 @@ class Tegatai_Hive {
         return self::apply_payload($payload, $peer['url'], $ops);
     }
 
-    /** Timestamp window and one-time request ID (replay protection), same for v1 and v2. */
+    /**
+     * Protocol v3 (post-quantum hybrid). Body: {"v":3,"msg":"<inner JSON>","sig_ed25519":…,"sig_mldsa65":…}.
+     * Both signatures over the inner JSON must verify with the peer's keys (Ed25519 first, it is
+     * cheap, so unsigned junk never reaches ML-DSA). The inner JSON carries the X-Wing ciphertext
+     * and the payload encrypted with XChaCha20-Poly1305 under a key derived from the shared key.
+     */
+    private function receive_v3($raw_body, $claimed_node, $peer, $ops) {
+        if (!$peer || empty($peer['pq'])) {
+            return new WP_Error('unknown_peer', 'Sender is not a configured post-quantum peer.', ['status' => 403]);
+        }
+        if (!Tegatai_PQ::available()) {
+            return new WP_Error('no_pq', 'Post-quantum code is not available on this node.', ['status' => 403]);
+        }
+        $own = self::pq_own_keys();
+        if ($own === null) {
+            return new WP_Error('no_key', 'This node has no post-quantum Hive key yet (see the Hive screen).', ['status' => 403]);
+        }
+        if (strlen($raw_body) > 65536) {
+            return new WP_Error('invalid_payload', 'Message too large.', ['status' => 400]);
+        }
+        $outer = json_decode($raw_body, true);
+        if (!is_array($outer) || (int) ($outer['v'] ?? 0) !== 3 || !isset($outer['msg'], $outer['sig_ed25519'], $outer['sig_mldsa65']) || !is_string($outer['msg'])) {
+            return new WP_Error('invalid_payload', 'Malformed payload data.', ['status' => 400]);
+        }
+        $msg    = $outer['msg'];
+        $sig_ed = base64_decode((string) $outer['sig_ed25519'], true);
+        $sig_pq = base64_decode((string) $outer['sig_mldsa65'], true);
+        if (!is_string($sig_ed) || strlen($sig_ed) !== SODIUM_CRYPTO_SIGN_BYTES
+            || !sodium_crypto_sign_verify_detached($sig_ed, self::PQ_CTX . "\0" . $msg, $peer['pq']['ed'])
+            || !is_string($sig_pq) || !Tegatai_PQ::mldsa_verify($peer['pq']['mldsa'], $sig_pq, $msg, self::PQ_CTX)) {
+            return new WP_Error('unauthorized', 'Post-quantum signature verification failed (Ed25519 + ML-DSA-65).', ['status' => 403]);
+        }
+
+        $data = json_decode($msg, true);
+        if (!is_array($data) || (int) ($data['v'] ?? 0) !== 3 || empty($data['timestamp']) || empty($data['req_id']) || empty($data['kem']) || empty($data['nonce']) || empty($data['box'])) {
+            return new WP_Error('invalid_payload', 'Malformed payload data.', ['status' => 400]);
+        }
+        if (self::normalize_node($data['node'] ?? '') !== $claimed_node) {
+            return new WP_Error('invalid_payload', 'Node mismatch.', ['status' => 403]);
+        }
+        if (self::normalize_node($data['to'] ?? '') !== self::normalize_node(home_url())) {
+            return new WP_Error('invalid_payload', 'Message is addressed to another node.', ['status' => 403]);
+        }
+
+        $check = self::check_fresh($data);
+        if (is_wp_error($check)) return $check;
+
+        $ct    = base64_decode((string) $data['kem'], true);
+        $nonce = base64_decode((string) $data['nonce'], true);
+        $box   = base64_decode((string) $data['box'], true);
+        $plain = false;
+        if (is_string($ct) && strlen($ct) === Tegatai_PQ::XWING_CT_BYTES && is_string($nonce)
+            && strlen($nonce) === SODIUM_CRYPTO_AEAD_XCHACHA20POLY1305_IETF_NPUBBYTES && is_string($box)) {
+            try {
+                $key = self::pq_box_key(Tegatai_PQ::xwing_decaps($own['xwing'], $ct));
+                $plain = sodium_crypto_aead_xchacha20poly1305_ietf_decrypt($box, self::PQ_CTX . $ct, $nonce, $key);
+                sodium_memzero($key);
+            } catch (\Throwable $e) {
+                $plain = false;
+            }
+        }
+        $payload = is_string($plain) ? json_decode($plain, true) : null;
+        if (!is_array($payload)) {
+            return new WP_Error('unauthorized', 'Payload could not be decrypted.', ['status' => 403]);
+        }
+
+        return self::apply_payload($payload, $peer['url'], $ops);
+    }
+
+    /** Payload key of a v3 message from the X-Wing shared key (HKDF-SHA256, own label). */
+    private static function pq_box_key($shared) {
+        return hash_hkdf('sha256', $shared, SODIUM_CRYPTO_AEAD_XCHACHA20POLY1305_IETF_KEYBYTES, self::PQ_CTX . '-box');
+    }
+
+    /** Timestamp window and one-time request ID (replay protection), same for v1, v2 and v3. */
     private static function check_fresh(array $data) {
         if (abs(time() - intval($data['timestamp'])) > 60) {
             return new WP_Error('replay_attack', 'Request expired (Time drift > 60s).', ['status' => 403]);
@@ -430,11 +623,20 @@ class Tegatai_Hive {
     }
 
     /**
-     * Sends a payload to a peer: Ed25519 + encryption when the peer has a public key (v2),
-     * otherwise HMAC (v1). Returns the HTTP response or a WP_Error.
+     * Sends a payload to a peer: post-quantum hybrid when the peer has pq keys (v3), Ed25519 +
+     * encryption when it has an Ed25519 key (v2), otherwise HMAC (v1). With "post-quantum only"
+     * peers without pq keys are not contacted. Returns the HTTP response or a WP_Error.
      */
     private static function send_to_peer(array $peer, array $payload, $ops, $ssl_verify, $timeout) {
         $url = self::endpoint_url($peer['url']);
+        if (!empty($peer['pq'])) {
+            $own = self::pq_own_keys();
+            if ($own === null) return new WP_Error('no_key', __('This node has no post-quantum Hive key yet (see the Hive screen).', 'tegatai-secure'));
+            return self::send_v3($url, $peer, $payload, $own, $ssl_verify, $timeout);
+        }
+        if (!empty($ops['pq_only'])) {
+            return new WP_Error('no_key', __('Post-quantum only is on, but this peer has no post-quantum key.', 'tegatai-secure'));
+        }
         if (!empty($peer['pubkey'])) {
             $sk = self::own_secret_key();
             if ($sk === '') return new WP_Error('no_key', __('This node has no Hive key yet (see the Hive screen).', 'tegatai-secure'));
@@ -507,6 +709,50 @@ class Tegatai_Hive {
                 'X-Tegatai-Signature' => 'ed25519:' . base64_encode(sodium_crypto_sign_detached($body, $sk)),
                 'X-Tegatai-Node' => home_url(),
                 'X-Tegatai-Version' => '2',
+                'Content-Type' => 'application/json; charset=utf-8'
+            ],
+            'body' => $body
+        ]);
+    }
+
+    private static function send_v3($url, array $peer, array $payload, array $own, $ssl_verify, $timeout) {
+        try {
+            $e = Tegatai_PQ::xwing_encaps($peer['pq']['xwing']);
+            $key = self::pq_box_key($e['key']);
+            $nonce = random_bytes(SODIUM_CRYPTO_AEAD_XCHACHA20POLY1305_IETF_NPUBBYTES);
+            $box = sodium_crypto_aead_xchacha20poly1305_ietf_encrypt(wp_json_encode($payload), self::PQ_CTX . $e['ct'], $nonce, $key);
+            sodium_memzero($key);
+
+            $msg = wp_json_encode([
+                'v'         => 3,
+                'node'      => home_url(),
+                'to'        => $peer['url'],
+                'timestamp' => time(),
+                'req_id'    => bin2hex(random_bytes(16)),
+                'kem'       => base64_encode($e['ct']),
+                'nonce'     => base64_encode($nonce),
+                'box'       => base64_encode($box),
+            ]);
+            // Signatures go into the body: an ML-DSA-65 signature (3309 bytes) is too large for a header
+            $body = wp_json_encode([
+                'v'           => 3,
+                'msg'         => $msg,
+                'sig_ed25519' => base64_encode(sodium_crypto_sign_detached(self::PQ_CTX . "\0" . $msg, $own['ed_sk'])),
+                'sig_mldsa65' => base64_encode(Tegatai_PQ::mldsa_sign($own['mldsa'], $msg, self::PQ_CTX)),
+            ]);
+        } catch (\Throwable $ex) {
+            return new WP_Error('pq', $ex->getMessage());
+        }
+
+        return wp_remote_post($url, [
+            'blocking' => true,
+            'redirection' => 0, // a redirect turns the POST into a GET on another page; never follow it
+            'timeout' => $timeout,
+            'sslverify' => $ssl_verify,
+            'headers' => [
+                'X-Tegatai-Signature' => 'pq-hybrid',
+                'X-Tegatai-Node' => home_url(),
+                'X-Tegatai-Version' => '3',
                 'Content-Type' => 'application/json; charset=utf-8'
             ],
             'body' => $body
@@ -617,7 +863,14 @@ class Tegatai_Hive {
             // Success only when the peer's Hive endpoint itself confirms the verified message
             $answer = self::read_answer($response);
             if ($answer['ok']) {
-                $results[] = ['url' => $peer['url'], 'status' => 'success', 'msg' => !empty($peer['pubkey']) ? __('OK - Ed25519 verified, encrypted', 'tegatai-secure') : __('OK - HMAC Verified', 'tegatai-secure')];
+                if (!empty($peer['pq'])) {
+                    $msg = __('OK - post-quantum v3: Ed25519 + ML-DSA-65 verified, X-Wing encrypted', 'tegatai-secure');
+                } elseif (!empty($peer['pubkey'])) {
+                    $msg = __('OK - Ed25519 verified, encrypted', 'tegatai-secure');
+                } else {
+                    $msg = __('OK - HMAC Verified', 'tegatai-secure');
+                }
+                $results[] = ['url' => $peer['url'], 'status' => 'success', 'msg' => $msg];
             } else {
                 $results[] = ['url' => $peer['url'], 'status' => 'error', 'msg' => $answer['msg']];
             }
@@ -667,6 +920,7 @@ class Tegatai_Hive {
                 'ssl_verify' => isset($_POST['ssl_verify']) ? 1 : 0,
                 'node_urls' => sanitize_textarea_field(wp_unslash($_POST['node_urls'] ?? '')),
                 'strict_peers' => isset($_POST['strict_peers']) ? 1 : 0,
+                'pq_only' => isset($_POST['pq_only']) ? 1 : 0,
                 'ban_ttl_hours' => max(1, min(720, absint(wp_unslash($_POST['ban_ttl_hours'] ?? 24)))),
                 'protected_ips' => sanitize_textarea_field(wp_unslash($_POST['protected_ips'] ?? '')),
             ];
@@ -676,7 +930,7 @@ class Tegatai_Hive {
             echo '<div class="notice notice-success is-dismissible" style="margin-top:20px;"><p>' . esc_html__('Hive network settings updated successfully.', 'tegatai-secure') . '</p></div>';
         }
 
-        $ops = array_merge(['enable_hive' => 0, 'ssl_verify' => 1, 'shared_secret' => '', 'node_urls' => '', 'strict_peers' => 0, 'ban_ttl_hours' => 24, 'protected_ips' => ''], self::get_options());
+        $ops = array_merge(['enable_hive' => 0, 'ssl_verify' => 1, 'shared_secret' => '', 'node_urls' => '', 'strict_peers' => 0, 'pq_only' => 0, 'ban_ttl_hours' => 24, 'protected_ips' => ''], self::get_options());
         $active_bans = array_filter(Tegatai_Bans::active(), function ($b) { return strpos((string)($b['source'] ?? ''), 'hive:') === 0; });
         
         ?>
@@ -684,7 +938,7 @@ class Tegatai_Hive {
         <div class="teg-wrap">
             <div class="teg-header">
                 <div class="teg-title"><span class="dashicons dashicons-networking" style="font-size:32px;"></span> Tegatai Hive</div>
-                <div class="teg-badge">v2</div>
+                <div class="teg-badge">v3</div>
             </div>
             
             <div class="teg-inner-nav">
@@ -703,7 +957,7 @@ class Tegatai_Hive {
                 <div class="teg-grid">
                     <div class="teg-card" style="grid-column: span 2;">
                         <h3><span class="dashicons dashicons-info"></span> <?php esc_html_e('Hive Network Status', 'tegatai-secure'); ?></h3>
-                        <p class="teg-switch-desc" style="margin-bottom:15px;"><?php esc_html_e('Nodes with an Ed25519 key sign every message with their own private key and encrypt it end to end; other nodes use HMAC-SHA256. Timestamps, request IDs and the signed recipient make messages replay-resistant.', 'tegatai-secure'); ?></p>
+                        <p class="teg-switch-desc" style="margin-bottom:15px;"><?php esc_html_e('Nodes with a post-quantum key (v3) sign every message with Ed25519 and ML-DSA-65 and encrypt it with X-Wing (X25519 + ML-KEM-768). Nodes with only an Ed25519 key (v2) sign with Ed25519 and encrypt end to end; other nodes use HMAC-SHA256. Timestamps, request IDs and the signed recipient make messages replay-resistant.', 'tegatai-secure'); ?></p>
                         
                         <div class="teg-switch-row">
                             <div><span class="teg-switch-label"><?php esc_html_e('Enable Broadcast & Receive', 'tegatai-secure'); ?></span></div>
@@ -734,6 +988,27 @@ class Tegatai_Hive {
                                 <strong><?php esc_html_e('No node key yet.', 'tegatai-secure'); ?></strong><br>
                                 <?php esc_html_e('Create it on the server as the site\'s PHP-FPM user (not as root). Tegatai never writes key files itself; this command creates the key file in the secrets folder and does not overwrite an existing one:', 'tegatai-secure'); ?>
                                 <code style="display:block; margin-top:8px; word-break:break-all;"><?php echo esc_html(self::keygen_command()); ?></code>
+                            </div>
+                        <?php endif; ?>
+                    </div>
+
+                    <div class="teg-card">
+                        <h3><span class="dashicons dashicons-shield"></span> <?php esc_html_e('Post-Quantum Node Key (v3)', 'tegatai-secure'); ?></h3>
+                        <?php $own_pq = Tegatai_PQ::available() ? self::own_pq_public_key() : ''; ?>
+                        <?php if (!Tegatai_PQ::available()) : ?>
+                            <div style="background:#f3f4f6; border:1px solid #e5e7eb; color:#374151; padding:12px; border-radius:6px; font-size:12px;"><?php echo esc_html__('Post-quantum keys are not available on this server:', 'tegatai-secure') . ' ' . esc_html(Tegatai_PQ::reason()); ?></div>
+                        <?php elseif ($own_pq !== '') : ?>
+                            <div style="background:#f0fdf4; border:1px solid #bbf7d0; color:#166534; padding:12px; border-radius:6px; font-size:12px; margin-bottom:10px;">
+                                <strong>⚛️ <?php esc_html_e('Post-quantum key loaded (Ed25519 + ML-DSA-65 + X-Wing)', 'tegatai-secure'); ?></strong><br>
+                                <?php esc_html_e('Use this line instead of the ed25519 line in the peer list of every other node that already runs Tegatai 2.3:', 'tegatai-secure'); ?>
+                                <?php if (!Tegatai_PQ::selftest_ok()) : ?><br><strong style="color:#b91c1c;"><?php esc_html_e('The post-quantum self test failed on this server: run "wp tegatai pq-selftest" as the PHP-FPM user.', 'tegatai-secure'); ?></strong><?php endif; ?>
+                            </div>
+                            <textarea readonly class="teg-form-input" rows="4" style="font-family:monospace; font-size:10px; word-break:break-all;" onclick="this.select();"><?php echo esc_textarea(home_url() . ' | ' . $own_pq); ?></textarea>
+                        <?php else : ?>
+                            <div style="background:#eff6ff; border:1px solid #bfdbfe; color:#1e3a8a; padding:12px; border-radius:6px; font-size:12px;">
+                                <strong><?php esc_html_e('Optional: no post-quantum key yet.', 'tegatai-secure'); ?></strong><br>
+                                <?php esc_html_e('Separate key file; the Ed25519 key stays for peers that are not switched yet. The bundled library (paragonie/pqcrypto_compat) is pure PHP and has not been independently audited; v3 always checks Ed25519 as well. Create it as the site\'s PHP-FPM user (not as root):', 'tegatai-secure'); ?>
+                                <code style="display:block; margin-top:8px; word-break:break-all;"><?php echo esc_html(self::pq_keygen_command()); ?></code>
                             </div>
                         <?php endif; ?>
                     </div>
@@ -771,13 +1046,14 @@ class Tegatai_Hive {
 
                     <div class="teg-card">
                         <h3><span class="dashicons dashicons-admin-links"></span> <?php esc_html_e('Peer Node URLs', 'tegatai-secure'); ?></h3>
-                        <p class="teg-switch-desc"><?php esc_html_e('One peer per line: "URL | ed25519:public key" (recommended; only public keys are stored) or "URL" (shared secret from the secrets file). Older "URL | pair secret" lines still work, but the pair secret is stored in the database. Peers with a key are only accepted with their Ed25519 signature.', 'tegatai-secure'); ?></p>
-                        <textarea name="node_urls" class="teg-form-input" placeholder="https://example.com | ed25519:...&#10;https://another-site.net | tg_hmac_..."><?php echo esc_textarea($ops['node_urls']); ?></textarea>
+                        <p class="teg-switch-desc"><?php esc_html_e('One peer per line: "URL | pq:public keys" (post-quantum, v3), "URL | ed25519:public key" (v2; only public keys are stored with both) or "URL" (shared secret from the secrets file). Older "URL | pair secret" lines still work, but the pair secret is stored in the database. Peers with a key are only accepted with their signatures, pq peers only over v3.', 'tegatai-secure'); ?></p>
+                        <textarea name="node_urls" class="teg-form-input" rows="8" style="word-break:break-all;" placeholder="https://example.com | ed25519:...&#10;https://another-site.net | tg_hmac_..."><?php echo esc_textarea($ops['node_urls']); ?></textarea>
                         <?php
                         $peer_list = self::get_peers($ops);
                         if ($peer_list) {
-                            $n_ed = count(array_filter($peer_list, function ($p) { return !empty($p['pubkey']); }));
-                            echo '<p class="teg-switch-desc">' . esc_html(sprintf(/* translators: 1: peers with Ed25519, 2: all peers */ __('%1$d of %2$d peers use Ed25519.', 'tegatai-secure'), $n_ed, count($peer_list))) . '</p>';
+                            $n_ed = count(array_filter($peer_list, function ($p) { return !empty($p['pubkey']) && empty($p['pq']); }));
+                            $n_pq = count(array_filter($peer_list, function ($p) { return !empty($p['pq']); }));
+                            echo '<p class="teg-switch-desc">' . esc_html(sprintf(/* translators: 1: peers with post-quantum keys, 2: peers with Ed25519 only, 3: all peers */ __('%1$d post-quantum (v3) and %2$d Ed25519 (v2) of %3$d peers.', 'tegatai-secure'), $n_pq, $n_ed, count($peer_list))) . '</p>';
                             // Pair secrets are part of the peer list and therefore stored in the database.
                             $n_pair = count(array_filter($peer_list, function ($p) { return empty($p['pubkey']) && !empty($p['secret']); }));
                             if ($n_pair) echo '<p class="teg-switch-desc" style="color:#b45309;">⚠️ ' . esc_html(sprintf(/* translators: %d: number of peers */ __('%d peers use a pair secret, which is stored in the database with this list. Switch them to Ed25519 keys: only public keys are stored then.', 'tegatai-secure'), $n_pair)) . '</p>';
@@ -789,6 +1065,13 @@ class Tegatai_Hive {
                                 <span class="teg-switch-desc" style="margin:0;"><?php esc_html_e('Only accept HMAC bans from listed peers that identify themselves. Ed25519 peers are always strict.', 'tegatai-secure'); ?></span>
                             </div>
                             <label class="switch"><input type="checkbox" name="strict_peers" value="1" <?php checked($ops['strict_peers'], 1); ?>><span class="slider"></span></label>
+                        </div>
+                        <div class="teg-switch-row">
+                            <div>
+                                <span class="teg-switch-label"><?php esc_html_e('Post-quantum only', 'tegatai-secure'); ?></span>
+                                <span class="teg-switch-desc" style="margin:0;"><?php esc_html_e('Only send to and accept from peers with a pq key (v3). Ed25519 and HMAC peers are neither contacted nor accepted.', 'tegatai-secure'); ?></span>
+                            </div>
+                            <label class="switch"><input type="checkbox" name="pq_only" value="1" <?php checked($ops['pq_only'], 1); ?>><span class="slider"></span></label>
                         </div>
                     </div>
 
@@ -827,9 +1110,17 @@ if (defined('WP_CLI') && WP_CLI) {
      * Redirect the output into the key file; Tegatai does not write it itself. The public key
      * line for the other nodes is printed to STDERR. Example (as the PHP-FPM user):
      *   (umask 077; wp tegatai hive-keygen > /path/secrets/tegatai-hive-key.php.new) && mv -n /path/secrets/tegatai-hive-key.php.new /path/secrets/tegatai-hive-key.php
+     *
+     * With --pq it creates the post-quantum key (Ed25519 + ML-DSA-65 + X-Wing, protocol v3) for
+     * the separate file tegatai-hive-pq-key.php.
+     *
+     * ## OPTIONS
+     *
+     * [--pq]
+     * : Create the post-quantum key for protocol v3.
      */
-    WP_CLI::add_command('tegatai hive-keygen', function () {
-        $r = Tegatai_Hive::new_key_file_content();
+    WP_CLI::add_command('tegatai hive-keygen', function ($args, $assoc_args) {
+        $r = !empty($assoc_args['pq']) ? Tegatai_Hive::new_pq_key_file_content() : Tegatai_Hive::new_key_file_content();
         if (is_wp_error($r)) WP_CLI::error($r->get_error_message());
         WP_CLI::line(rtrim($r['php'], "\n"));
         // Hint goes to STDERR, so it does not end up in the redirected key file
@@ -838,9 +1129,14 @@ if (defined('WP_CLI') && WP_CLI) {
 
     /**
      * Prints this node's public key line for the peer lists of the other nodes.
+     *
+     * ## OPTIONS
+     *
+     * [--pq]
+     * : Print the post-quantum (v3) line instead of the Ed25519 line.
      */
-    WP_CLI::add_command('tegatai hive-pubkey', function () {
-        $pk = Tegatai_Hive::own_public_key();
+    WP_CLI::add_command('tegatai hive-pubkey', function ($args, $assoc_args) {
+        $pk = !empty($assoc_args['pq']) ? Tegatai_Hive::own_pq_public_key() : Tegatai_Hive::own_public_key();
         if ($pk === '') WP_CLI::error('No Hive key yet. Create one with the command shown in the Hive screen.');
         WP_CLI::log(home_url() . ' | ' . $pk);
     });
