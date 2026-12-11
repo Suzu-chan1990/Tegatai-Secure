@@ -4,7 +4,7 @@ Tags: security, firewall, malware scanner, hardening, 2fa
 Requires at least: 7.2
 Tested up to: 7.3
 Requires PHP: 8.4
-Stable tag: 2.3.0
+Stable tag: 2.3.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -109,6 +109,7 @@ X-Frame-Options, X-Content-Type-Options, X-XSS-Protection, HSTS (optionally with
 * Main scanner: runs in the background in steps; compares the WordPress core files with the official checksums and plugin and theme files with a saved snapshot
 * Malware scanner: searches PHP and JS files for typical backdoor and obfuscation patterns
 * WordPress core check against the checksums of WordPress.org (read only; repairs go through "Re-install version" under Dashboard → Updates)
+* Plugin check against the checksums of WordPress.org: modified, missing and extra files per plugin (read only; plugins not hosted on WordPress.org cannot be checked), also as `wp tegatai plugin-integrity`
 * File integrity monitor for plugins, must-use plugins and themes
 * Database scan for injected scripts in posts, post meta, comments, options and user meta
 * Option scan for suspicious values in `wp_options`, with an exception list
@@ -163,11 +164,11 @@ Protects your own endpoints (match by "contains", exact path or regex) with a st
 
 **The Hive** (separate page)
 
-Shares IP bans between your own WordPress sites. Messages are signed with Ed25519 and encrypted (X25519); with the optional post-quantum key (v3) they are signed with Ed25519 and ML-DSA-65 and encrypted with X-Wing (X25519 + ML-KEM-768). Sites without a key can use HMAC-SHA256. A switch limits the Hive to post-quantum peers. Per-peer rate limit, ban duration and a never-ban list; whitelisted, private and server IPs are never banned.
+Shares IP bans between your own WordPress sites. Messages are signed with Ed25519 and encrypted (X25519); with the optional post-quantum key (v3) they are signed with Ed25519 and ML-DSA-65 and encrypted with X-Wing (X25519 + ML-KEM-768). Sites without a key can use HMAC-SHA256. A switch limits the Hive to post-quantum peers. Network overview: every post-quantum node reports its versions, last backup, active bans, pending updates and warnings once an hour, shown as one table on the Hive page. Per-peer rate limit, ban duration and a never-ban list; whitelisted, private and server IPs are never banned.
 
 **WP-CLI**
 
-`wp tegatai hive-keygen [--pq]`, `wp tegatai hive-pubkey [--pq]`, `wp tegatai backup-keygen [--pq]` and `wp tegatai pq-selftest`.
+`wp tegatai hive-keygen [--pq]`, `wp tegatai hive-pubkey [--pq]`, `wp tegatai backup-keygen [--pq]`, `wp tegatai pq-selftest` and `wp tegatai plugin-integrity`.
 
 = Data storage =
 
@@ -352,6 +353,7 @@ wp tegatai hive-keygen [--pq]        # print the Hive key file of this site (--p
 wp tegatai hive-pubkey [--pq]        # print the peer line of this site
 wp tegatai backup-keygen [--pq]      # print the backup key file of this site (--pq: post-quantum key)
 wp tegatai pq-selftest               # check the post-quantum code with this PHP
+wp tegatai plugin-integrity          # check the plugins against the WordPress.org checksums
 ```
 
 Run them as the PHP-FPM user of the site.
@@ -437,9 +439,10 @@ GeoIP lookups are local. The plugin only contacts these services when the matchi
 * **Cloudflare Turnstile** (`challenges.cloudflare.com`): only when Turnstile is switched on for anti-spam or login. The visitor's browser loads the Turnstile script from Cloudflare; the server sends the Turnstile token and the secret key to Cloudflare for verification. [Terms](https://www.cloudflare.com/website-terms/), [privacy policy](https://www.cloudflare.com/privacypolicy/).
 * **Google reCAPTCHA** (`www.google.com/recaptcha`): only when reCAPTCHA is switched on for anti-spam or login (it switches Turnstile off). The visitor's browser loads the reCAPTCHA script from Google; the server sends the reCAPTCHA token and the secret key to Google for verification. [Terms](https://policies.google.com/terms), [privacy policy](https://policies.google.com/privacy).
 * **WordPress.org** (`api.wordpress.org`): core file check against the official checksums. Sent: WordPress version and locale. [Privacy policy](https://wordpress.org/about/privacy/).
+* **WordPress.org** (`downloads.wordpress.org`): plugin check against the official checksums, only when you start it (Core tab or WP-CLI). Sent: slug and version of each installed plugin. [Privacy policy](https://wordpress.org/about/privacy/).
 * **WPVulnerability** (`www.wpvulnerability.net`): optional daily vulnerability check of the installed plugins, **off by default** (Scanner tab). Only after you enable it: the plugin slugs are sent once a day. [Privacy policy](https://www.wpvulnerability.com/privacy/).
 * **Your webhook URL** (Discord or Slack, optional): event text, IP address and user agent of the logged event are sent to the URL you enter. [Discord terms](https://discord.com/terms), [Discord privacy policy](https://discord.com/privacy), [Slack terms](https://slack.com/terms-of-service), [Slack privacy policy](https://slack.com/privacy-policy).
-* **Your own sites** (The Hive): signed and encrypted ban messages are sent to the sites in your peer list.
+* **Your own sites** (The Hive): signed and encrypted ban messages are sent to the sites in your peer list; post-quantum peers also get the hourly status report of the network overview (can be switched off).
 
 == Screenshots ==
 
@@ -456,6 +459,11 @@ GeoIP lookups are local. The plugin only contacts these services when the matchi
 11. IP Prison
 
 == Changelog ==
+
+= 2.3.1 =
+* Plugin integrity (Core tab and wp tegatai plugin-integrity): compares the files of the installed plugins with the official checksums of WordPress.org and lists modified, missing and extra files. Read only; plugins not hosted on WordPress.org are shown as not checkable.
+* The Hive network overview: every node with a post-quantum key sends a short status to its v3 peers once an hour (versions, last backup, active bans, pending updates, warnings; no personal data, secrets or paths). The Hive page shows all nodes in one table, with "Send my status now". Status reports are only accepted over v3; switch "Share status with peers".
+* One-time keys (Hive, API Guard) are scoped to the site in APCu and the object cache, so sites of the same PHP-FPM pool no longer block each other.
 
 = 2.3.0 =
 * Post-quantum backups (optional): new backup format TGB5 with X-Wing (X25519 + ML-KEM-768). Key file tegatai-backup-pq-key.php, created with wp tegatai backup-keygen --pq; older backups and key files stay unchanged.
@@ -551,6 +559,9 @@ GeoIP lookups are local. The plugin only contacts these services when the matchi
 Older versions: see the [full changelog](https://github.com/Suzu-chan1990/Tegatai-Secure).
 
 == Upgrade Notice ==
+
+= 2.3.1 =
+Plugin check against the WordPress.org checksums and a network overview for The Hive. Update all Hive sites so their status reports are accepted.
 
 = 2.3.0 =
 Optional post-quantum keys for backups and The Hive (v3). Nothing changes until you create the new key files; existing keys and backups stay as they are.

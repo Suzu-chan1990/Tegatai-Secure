@@ -15,12 +15,16 @@ class Tegatai_Hive {
         // Background Worker Queue
         add_action('tegatai_hive_retry_cron', [$this, 'process_retry_queue']);
         add_action('tegatai_hive_flush', [$this, 'process_retry_queue']);
+        add_action('tegatai_hive_status_cron', [__CLASS__, 'push_status']);
         add_action('init', [$this, 'init_cron']);
     }
 
     public function init_cron() {
         if (!wp_next_scheduled('tegatai_hive_retry_cron')) {
             wp_schedule_event(time(), 'hourly', 'tegatai_hive_retry_cron');
+        }
+        if (!wp_next_scheduled('tegatai_hive_status_cron')) {
+            wp_schedule_event(time() + 300, 'hourly', 'tegatai_hive_status_cron');
         }
     }
 
@@ -530,6 +534,10 @@ class Tegatai_Hive {
             return new WP_Error('unauthorized', 'Payload could not be decrypted.', ['status' => 403]);
         }
 
+        // Status reports of the network overview are only accepted over v3
+        if (($payload['type'] ?? '') === 'status') {
+            return self::store_status($payload, $peer, $claimed_node);
+        }
         return self::apply_payload($payload, $peer['url'], $ops);
     }
 
@@ -552,6 +560,9 @@ class Tegatai_Hive {
 
     /** Applies a verified ban (or answers a connection test). */
     private static function apply_payload(array $data, $node_label, $ops) {
+        if (isset($data['type']) && $data['type'] !== '') {
+            return new WP_Error('invalid_payload', 'Unsupported message type for this protocol version.', ['status' => 400]);
+        }
         if (!empty($data['is_test'])) {
             return rest_ensure_response(['success' => true, 'message' => 'Signature verified. Connection successful.']);
         }
@@ -585,6 +596,212 @@ class Tegatai_Hive {
         }
 
         return rest_ensure_response(['success' => true, 'message' => 'Threat successfully synced to local node.']);
+    }
+
+    // --- Network overview (status reports, v3 only) ---
+
+    const STATUS_WARNINGS = ['secrets_path', 'legacy_secrets', 'pq_selftest', 'no_recent_backup', 'core_update', 'plugin_updates', 'plugin_integrity', 'debug_display', 'hive_queue'];
+
+    /**
+     * Short status of this site for the other nodes: versions, last backup, active bans, pending
+     * updates and warning codes. No personal data, no secrets, no file paths.
+     */
+    public static function collect_status() {
+        $backup = 0;
+        $format = '';
+        if (class_exists('Tegatai_Backup')) {
+            $list = Tegatai_Backup::get_backups();
+            if ($list) {
+                $backup = (int) $list[0]['mtime'];
+                $fh = @fopen(trailingslashit(tegatai_data_dir('backups')) . $list[0]['name'], 'rb'); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen, WordPress.PHP.NoSilencedErrors.Discouraged -- reads the 4-byte format marker
+                if ($fh) {
+                    $magic = (string) fread($fh, 4); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fread
+                    fclose($fh); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+                    if (preg_match('/^TGB[0-9]$/', $magic)) $format = $magic;
+                }
+            }
+        }
+        $plugins = get_site_transient('update_plugins');
+        $plugin_updates = (is_object($plugins) && !empty($plugins->response) && is_array($plugins->response)) ? count($plugins->response) : 0;
+        $core = get_site_transient('update_core');
+        $core_update = false;
+        if (is_object($core) && !empty($core->updates) && is_array($core->updates)) {
+            foreach ($core->updates as $u) {
+                if (is_object($u) && ($u->response ?? '') === 'upgrade') { $core_update = true; break; }
+            }
+        }
+        $integrity = get_option('tegatai_plugin_integrity_last', []);
+        $queue = get_option('tegatai_hive_queue', []);
+        $pq_hive = self::pq_own_keys() !== null;
+        $pq_backup = class_exists('Tegatai_Backup') && Tegatai_Backup::pq_keys()['public'] !== '';
+
+        $warn = [];
+        if (tegatai_secrets_file() === '') $warn[] = 'secrets_path';
+        if (function_exists('tegatai_legacy_db_secrets') && tegatai_legacy_db_secrets()) $warn[] = 'legacy_secrets';
+        if (($pq_hive || $pq_backup) && !Tegatai_PQ::selftest_ok()) $warn[] = 'pq_selftest';
+        if ($backup < time() - 8 * DAY_IN_SECONDS) $warn[] = 'no_recent_backup';
+        if ($core_update) $warn[] = 'core_update';
+        if ($plugin_updates) $warn[] = 'plugin_updates';
+        if (is_array($integrity) && !empty($integrity['issues'])) $warn[] = 'plugin_integrity';
+        if (defined('WP_DEBUG') && WP_DEBUG && (!defined('WP_DEBUG_DISPLAY') || WP_DEBUG_DISPLAY)) $warn[] = 'debug_display';
+        // Every ban is queued once per peer, so the queue length alone says nothing. Only messages
+        // that could not be delivered for over two hours (at least one failed retry) count.
+        if (is_array($queue)) {
+            $stuck = array_filter($queue, static function ($i) {
+                return is_array($i) && !empty($i['queued_at']) && (int) $i['queued_at'] < time() - 2 * HOUR_IN_SECONDS;
+            });
+            if ($stuck) $warn[] = 'hive_queue';
+        }
+
+        return [
+            'type'           => 'status',
+            'tegatai'        => TEGATAI_VERSION,
+            'wp'             => (string) get_bloginfo('version'),
+            'php'            => PHP_VERSION,
+            'backup'         => $backup,
+            'backup_format'  => $format,
+            'bans'           => class_exists('Tegatai_Bans') ? count(Tegatai_Bans::active()) : 0,
+            'plugin_updates' => $plugin_updates,
+            'pq_hive'        => $pq_hive,
+            'pq_backup'      => $pq_backup,
+            'warnings'       => $warn,
+        ];
+    }
+
+    /** Validates a received status report field by field and stores it (one entry per node). */
+    private static function store_status(array $p, array $peer, $node) {
+        // At most one report per node and minute
+        if (!tegatai_claim_nonce('tegatai_hive_status_rx_' . md5($node), 50)) {
+            return new WP_Error('rate_limited', 'Status report already received in the last minute.', ['status' => 429]);
+        }
+        $ver = static function ($v) {
+            $v = (string) $v;
+            return preg_match('/^[0-9A-Za-z.+\-~ ]{1,32}$/', $v) ? $v : '';
+        };
+        $warn = array_values(array_intersect(array_map('strval', (array) ($p['warnings'] ?? [])), self::STATUS_WARNINGS));
+        $clean = [
+            'tegatai'        => $ver($p['tegatai'] ?? ''),
+            'wp'             => $ver($p['wp'] ?? ''),
+            'php'            => $ver($p['php'] ?? ''),
+            'backup'         => max(0, (int) ($p['backup'] ?? 0)),
+            'backup_format'  => preg_match('/^TGB[0-9]$/', (string) ($p['backup_format'] ?? '')) ? (string) $p['backup_format'] : '',
+            'bans'           => max(0, min(1000000, (int) ($p['bans'] ?? 0))),
+            'plugin_updates' => max(0, min(10000, (int) ($p['plugin_updates'] ?? 0))),
+            'pq_hive'        => !empty($p['pq_hive']),
+            'pq_backup'      => !empty($p['pq_backup']),
+            'warnings'       => $warn,
+        ];
+        $all = get_option('tegatai_hive_status', []);
+        if (!is_array($all)) $all = [];
+        $all[$node] = ['url' => $peer['url'], 'received' => time(), 'data' => $clean];
+        update_option('tegatai_hive_status', $all, false);
+        return rest_ensure_response(['success' => true, 'message' => 'Status stored.']);
+    }
+
+    /**
+     * Sends this site's status to every post-quantum peer (hourly cron and "Send my status now").
+     * Only v3 peers get it: the report is signed and encrypted end to end.
+     */
+    public static function push_status() {
+        $ops = self::get_options();
+        if (empty($ops['enable_hive']) || (isset($ops['share_status']) && empty($ops['share_status']))) return [];
+        if (self::pq_own_keys() === null) return [];
+        $ssl_verify = isset($ops['ssl_verify']) ? (bool) $ops['ssl_verify'] : true;
+        $status = self::collect_status();
+        $results = [];
+        foreach (self::get_peers($ops) as $node => $peer) {
+            if (empty($peer['pq'])) continue;
+            $answer = self::read_answer(self::send_to_peer($peer, $status, $ops, $ssl_verify, 5));
+            $results[$node] = ['url' => $peer['url'], 'ok' => $answer['ok'], 'msg' => $answer['ok'] ? '' : $answer['msg']];
+        }
+        update_option('tegatai_hive_status_push', ['time' => time(), 'results' => $results], false);
+        return $results;
+    }
+
+    /** Human-readable label of a status warning code. */
+    private static function warning_label($code) {
+        $labels = [
+            'secrets_path'     => __('no secrets path', 'tegatai-secure'),
+            'legacy_secrets'   => __('secrets in the database', 'tegatai-secure'),
+            'pq_selftest'      => __('post-quantum self test failed', 'tegatai-secure'),
+            'no_recent_backup' => __('no backup for 8 days', 'tegatai-secure'),
+            'core_update'      => __('WordPress update', 'tegatai-secure'),
+            'plugin_updates'   => __('plugin updates', 'tegatai-secure'),
+            'plugin_integrity' => __('changed plugin files', 'tegatai-secure'),
+            'debug_display'    => __('debug output visible', 'tegatai-secure'),
+            'hive_queue'       => __('Hive messages undelivered for over 2 hours', 'tegatai-secure'),
+        ];
+        return $labels[$code] ?? $code;
+    }
+
+    /** Table of all nodes (this site first) for the Hive page. */
+    private static function render_overview($ops) {
+        $peers = self::get_peers($ops);
+        $stored = get_option('tegatai_hive_status', []);
+        if (!is_array($stored)) $stored = [];
+        $rows = [['url' => home_url(), 'received' => time(), 'data' => self::collect_status(), 'self' => true]];
+        foreach ($peers as $node => $peer) {
+            if (empty($peer['pq'])) continue;
+            $rows[] = isset($stored[$node]) && is_array($stored[$node]) ? $stored[$node] : ['url' => $peer['url'], 'received' => 0, 'data' => null];
+        }
+        $push = get_option('tegatai_hive_status_push', []);
+        $failed = [];
+        if (is_array($push) && !empty($push['results'])) {
+            foreach ($push['results'] as $r) {
+                if (empty($r['ok'])) $failed[] = $r['url'] . ': ' . $r['msg'];
+            }
+        }
+
+        echo '<div class="teg-card" style="margin-top:20px;">';
+        echo '<h3><span class="dashicons dashicons-chart-bar"></span> ' . esc_html__('Network Overview', 'tegatai-secure') . '</h3>';
+        echo '<p class="teg-switch-desc">' . esc_html__('Every node with a post-quantum key sends a short status to its v3 peers once an hour (signed and encrypted): versions, last backup, active bans, pending updates and warnings. No personal data, secrets or paths. Nodes need Tegatai 2.3.1 or newer.', 'tegatai-secure') . '</p>';
+        if (is_array($push) && !empty($push['time'])) {
+            echo '<p class="teg-switch-desc">' . esc_html(sprintf(/* translators: %s: time span, e.g. "5 mins" */ __('Own status last sent %s ago.', 'tegatai-secure'), human_time_diff((int) $push['time']))) . '</p>';
+        }
+        if ($failed) {
+            echo '<details style="margin:6px 0 10px; font-size:12px; color:#b45309;"><summary>' . esc_html(sprintf(/* translators: %d: number of nodes */ __('%d node(s) did not accept the last report', 'tegatai-secure'), count($failed))) . '</summary>';
+            foreach ($failed as $f) echo '<div style="font-family:monospace; font-size:11px; word-break:break-all;">' . esc_html($f) . '</div>';
+            echo '</details>';
+        }
+        echo '<div class="teg-table" style="overflow-x:auto;"><table class="widefat striped"><thead><tr>';
+        foreach ([__('Node', 'tegatai-secure'), __('Report', 'tegatai-secure'), 'Tegatai', 'WordPress', 'PHP', __('Last backup', 'tegatai-secure'), __('Bans', 'tegatai-secure'), 'PQ', __('Warnings', 'tegatai-secure')] as $h) {
+            echo '<th>' . esc_html($h) . '</th>';
+        }
+        echo '</tr></thead><tbody>';
+        foreach ($rows as $row) {
+            $d = $row['data'];
+            $host = wp_parse_url((string) $row['url'], PHP_URL_HOST);
+            echo '<tr><td><strong>' . esc_html($host ? $host : (string) $row['url']) . '</strong>' . (!empty($row['self']) ? ' <span style="color:#6b7280;">(' . esc_html__('this site', 'tegatai-secure') . ')</span>' : '') . '</td>';
+            if (!is_array($d)) {
+                echo '<td colspan="8" style="color:#6b7280;">' . esc_html__('no report yet', 'tegatai-secure') . '</td></tr>';
+                continue;
+            }
+            $age = time() - (int) $row['received'];
+            $stale = empty($row['self']) && $age > 3 * HOUR_IN_SECONDS;
+            echo '<td' . ($stale ? ' style="color:#b45309; font-weight:bold;"' : '') . '>' . (!empty($row['self']) ? esc_html__('now', 'tegatai-secure') : esc_html(sprintf(/* translators: %s: time span */ __('%s ago', 'tegatai-secure'), human_time_diff((int) $row['received'])))) . '</td>';
+            echo '<td><code>' . esc_html($d['tegatai']) . '</code></td><td><code>' . esc_html($d['wp']) . '</code></td><td><code>' . esc_html($d['php']) . '</code></td>';
+            $b = (int) $d['backup'];
+            echo '<td' . ($b < time() - 8 * DAY_IN_SECONDS ? ' style="color:#b91c1c;"' : '') . '>' . ($b ? esc_html(date_i18n('Y-m-d H:i', $b)) . ($d['backup_format'] !== '' ? ' <code>' . esc_html($d['backup_format']) . '</code>' : '') : '–') . '</td>';
+            echo '<td>' . (int) $d['bans'] . '</td>';
+            echo '<td>' . ($d['pq_hive'] ? '⚛️' : '–') . ($d['pq_backup'] ? ' 💾' : '') . '</td>';
+            echo '<td>';
+            if (!$d['warnings']) {
+                echo '<span style="color:#15803d;">✓</span>';
+            } else {
+                $labels = [];
+                foreach ($d['warnings'] as $w) {
+                    $labels[] = ($w === 'plugin_updates' && $d['plugin_updates']) ? self::warning_label($w) . ' (' . (int) $d['plugin_updates'] . ')' : self::warning_label($w);
+                }
+                echo '<span style="color:#b45309;">' . esc_html(implode(', ', $labels)) . '</span>';
+            }
+            echo '</td></tr>';
+        }
+        echo '</tbody></table></div>';
+        echo '<p class="teg-switch-desc" style="margin-top:8px;">⚛️ ' . esc_html__('post-quantum Hive key', 'tegatai-secure') . ' · 💾 ' . esc_html__('post-quantum backup key', 'tegatai-secure') . '</p>';
+        echo '<form method="post" style="margin-top:10px;">';
+        wp_nonce_field('tegatai_hive_status_now', 'tegatai_hive_status_nonce');
+        echo '<button type="submit" class="button button-secondary" name="tegatai_hive_status_now" value="1">' . esc_html__('Send my status now', 'tegatai-secure') . '</button>';
+        echo '</form></div>';
     }
 
     // --- Outbound ---
@@ -913,6 +1130,12 @@ class Tegatai_Hive {
     public function render_page() {
         if (!current_user_can('manage_options')) wp_die(esc_html__('Access Denied', 'tegatai-secure'));
 
+        if (isset($_POST['tegatai_hive_status_now'], $_POST['tegatai_hive_status_nonce']) && wp_verify_nonce(sanitize_key(wp_unslash($_POST['tegatai_hive_status_nonce'])), 'tegatai_hive_status_now')) {
+            $sent = self::push_status();
+            $ok = count(array_filter($sent, function ($r) { return !empty($r['ok']); }));
+            echo '<div class="notice notice-' . ($ok === count($sent) ? 'success' : 'warning') . ' is-dismissible" style="margin-top:20px;"><p>' . esc_html(sprintf(/* translators: 1: accepted reports, 2: post-quantum peers */ __('Status sent: %1$d of %2$d post-quantum peers accepted it.', 'tegatai-secure'), $ok, count($sent))) . '</p></div>';
+        }
+
         if (isset($_POST['tegatai_hive_nonce']) && wp_verify_nonce(sanitize_key(wp_unslash($_POST['tegatai_hive_nonce'])), 'save_hive_settings')) {
             $current_ops = get_option('tegatai_hive_options', []);
             $ops = [
@@ -921,6 +1144,7 @@ class Tegatai_Hive {
                 'node_urls' => sanitize_textarea_field(wp_unslash($_POST['node_urls'] ?? '')),
                 'strict_peers' => isset($_POST['strict_peers']) ? 1 : 0,
                 'pq_only' => isset($_POST['pq_only']) ? 1 : 0,
+                'share_status' => isset($_POST['share_status']) ? 1 : 0,
                 'ban_ttl_hours' => max(1, min(720, absint(wp_unslash($_POST['ban_ttl_hours'] ?? 24)))),
                 'protected_ips' => sanitize_textarea_field(wp_unslash($_POST['protected_ips'] ?? '')),
             ];
@@ -930,7 +1154,7 @@ class Tegatai_Hive {
             echo '<div class="notice notice-success is-dismissible" style="margin-top:20px;"><p>' . esc_html__('Hive network settings updated successfully.', 'tegatai-secure') . '</p></div>';
         }
 
-        $ops = array_merge(['enable_hive' => 0, 'ssl_verify' => 1, 'shared_secret' => '', 'node_urls' => '', 'strict_peers' => 0, 'pq_only' => 0, 'ban_ttl_hours' => 24, 'protected_ips' => ''], self::get_options());
+        $ops = array_merge(['enable_hive' => 0, 'ssl_verify' => 1, 'shared_secret' => '', 'node_urls' => '', 'strict_peers' => 0, 'pq_only' => 0, 'share_status' => 1, 'ban_ttl_hours' => 24, 'protected_ips' => ''], self::get_options());
         $active_bans = array_filter(Tegatai_Bans::active(), function ($b) { return strpos((string)($b['source'] ?? ''), 'hive:') === 0; });
         
         ?>
@@ -954,8 +1178,8 @@ class Tegatai_Hive {
                 <?php wp_nonce_field('save_hive_settings', 'tegatai_hive_nonce'); ?>
                 <div id="sudo_nonce_container"><?php wp_nonce_field('tegatai_hive_sudo_nonce', 'tegatai_hive_sudo_nonce'); ?></div>
                 
-                <div class="teg-grid">
-                    <div class="teg-card" style="grid-column: span 2;">
+                <div class="teg-grid teg-hive-grid">
+                    <div class="teg-card teg-hive-status">
                         <h3><span class="dashicons dashicons-info"></span> <?php esc_html_e('Hive Network Status', 'tegatai-secure'); ?></h3>
                         <p class="teg-switch-desc" style="margin-bottom:15px;"><?php esc_html_e('Nodes with a post-quantum key (v3) sign every message with Ed25519 and ML-DSA-65 and encrypt it with X-Wing (X25519 + ML-KEM-768). Nodes with only an Ed25519 key (v2) sign with Ed25519 and encrypt end to end; other nodes use HMAC-SHA256. Timestamps, request IDs and the signed recipient make messages replay-resistant.', 'tegatai-secure'); ?></p>
                         
@@ -1044,7 +1268,7 @@ class Tegatai_Hive {
                         <?php endif; ?>
                     </div>
 
-                    <div class="teg-card">
+                    <div class="teg-card teg-hive-peers">
                         <h3><span class="dashicons dashicons-admin-links"></span> <?php esc_html_e('Peer Node URLs', 'tegatai-secure'); ?></h3>
                         <p class="teg-switch-desc"><?php esc_html_e('One peer per line: "URL | pq:public keys" (post-quantum, v3), "URL | ed25519:public key" (v2; only public keys are stored with both) or "URL" (shared secret from the secrets file). Older "URL | pair secret" lines still work, but the pair secret is stored in the database. Peers with a key are only accepted with their signatures, pq peers only over v3.', 'tegatai-secure'); ?></p>
                         <textarea name="node_urls" class="teg-form-input" rows="8" style="word-break:break-all;" placeholder="https://example.com | ed25519:...&#10;https://another-site.net | tg_hmac_..."><?php echo esc_textarea($ops['node_urls']); ?></textarea>
@@ -1073,9 +1297,16 @@ class Tegatai_Hive {
                             </div>
                             <label class="switch"><input type="checkbox" name="pq_only" value="1" <?php checked($ops['pq_only'], 1); ?>><span class="slider"></span></label>
                         </div>
+                        <div class="teg-switch-row">
+                            <div>
+                                <span class="teg-switch-label"><?php esc_html_e('Share status with peers', 'tegatai-secure'); ?></span>
+                                <span class="teg-switch-desc" style="margin:0;"><?php esc_html_e('Hourly status report for the network overview, only to post-quantum (v3) peers.', 'tegatai-secure'); ?></span>
+                            </div>
+                            <label class="switch"><input type="checkbox" name="share_status" value="1" <?php checked($ops['share_status'], 1); ?>><span class="slider"></span></label>
+                        </div>
                     </div>
 
-                    <div class="teg-card">
+                    <div class="teg-card teg-hive-ban">
                         <h3><span class="dashicons dashicons-clock"></span> <?php esc_html_e('Ban Policy', 'tegatai-secure'); ?></h3>
                         <label class="teg-switch-label"><?php esc_html_e('Network ban duration (hours)', 'tegatai-secure'); ?></label>
                         <input type="number" name="ban_ttl_hours" min="1" max="720" value="<?php echo esc_attr((int)$ops['ban_ttl_hours']); ?>" class="teg-form-input">
@@ -1094,6 +1325,8 @@ class Tegatai_Hive {
             </form>
 
             <div id="test_results" style="margin-top: 20px; display: none; padding: 16px; background: #fff; border: 1px solid var(--teg-border); border-left: 4px solid var(--teg-primary); border-radius: 6px; box-shadow: 0 1px 3px rgba(0,0,0,0.02);"></div>
+
+            <?php if (!empty($ops['enable_hive'])) self::render_overview($ops); ?>
 
         </div>
         <?php

@@ -1,3 +1,24 @@
+## [2.3.1] - Plugin integrity and Hive network overview
+
+### Added
+
+* **Plugin integrity:** new class `Tegatai_Plugin_Integrity` (`includes/plugin_integrity.php`). Reads `downloads.wordpress.org/plugin-checksums/<slug>/<version>.json` for every installed plugin and compares each file (SHA-256, MD5 as fallback; several accepted hashes per file are supported). Result per plugin: clean, notice (missing files or extra non-PHP files), changed (modified files or extra PHP files) or not checkable (single-file plugins and plugins not hosted on WordPress.org, HTTP 404). Checksums are cached for a week, "not hosted" for a day; network errors are not cached. Read only. Card "Plugin Integrity" in the Core tab and `wp tegatai plugin-integrity`; changed plugins go into the timeline; the last result is kept in `tegatai_plugin_integrity_last`.
+* **The Hive network overview:** payload `type: status` (versions of Tegatai/WordPress/PHP, time and format of the newest backup, number of active bans, pending plugin updates, post-quantum keys, warning codes from a fixed list). Sent hourly (`tegatai_hive_status_cron`) and on "Send my status now", only to v3 peers. The receiver accepts it only over v3, validates every field (version strings, integers with limits, known warning codes only), keeps one entry per node in `tegatai_hive_status` (not autoloaded) and takes at most one report per node and minute. Table on the Hive page with this site first; reports older than 3 hours and backups older than 8 days are highlighted. New switch "Share status with peers" (`share_status`, on by default).
+* v1/v2 messages with a `type` field are refused.
+
+### Fixed
+
+* `tegatai_claim_nonce()`: keys in APCu and in an external object cache carry a per-site prefix (`md5(home_url())`). Sites of the same PHP-FPM pool share APCu, so a claim on one site blocked the same key on the others (status reports, sent-ban de-duplication, API Guard nonces).
+
+### Changed
+
+* readme / README: plugin check and status report listed under external services.
+
+### Upgrade notes
+
+* Update every Hive site: a 2.3.0 node answers a status report with "Invalid IP address format" (shown under "did not accept the last report").
+* New strings in the language files (de_DE, en_US).
+
 ## [2.3.0] - Optional post-quantum keys for backups and The Hive
 
 ### Added

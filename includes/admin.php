@@ -1637,6 +1637,54 @@ data-tegatai-confirm="' . esc_attr__('Save current state as a safe baseline?', '
                     echo '<div style="padding:10px; background:#dcfce7; color:#15803d; border-radius:6px; font-weight:bold; text-align:center; font-size:12px; margin-top:10px;">✅ ' . esc_html(sprintf(/* translators: %s: WordPress version */ __('WordPress core %s is clean.', 'tegatai-secure'), $res['version'] ?? '')) . '</div>';
                 }
             }
+            echo '</div>';
+
+            // Plugin files against the checksums of WordPress.org (read only)
+            echo '<div class="teg-card" style="grid-column: span 2;">';
+            echo '<h3>' . esc_html__('Plugin Integrity', 'tegatai-secure') . '</h3>';
+            echo '<p class="teg-switch-desc" style="display:block; margin-bottom:12px;">' . esc_html__('Compares the files of every installed plugin with the official checksums of WordPress.org (downloads.wordpress.org). Plugins that are not hosted on WordPress.org cannot be checked. Sent: plugin slug and version.', 'tegatai-secure') . '</p>';
+            $last = get_option('tegatai_plugin_integrity_last', []);
+            if (is_array($last) && !empty($last['time'])) {
+                echo '<p class="teg-switch-desc" style="display:block;">' . esc_html(sprintf(/* translators: 1: date, 2: number of checked plugins, 3: number of plugins with issues */ __('Last check: %1$s, %2$d plugin(s) checked, %3$d with changes.', 'tegatai-secure'), date_i18n('Y-m-d H:i', (int) $last['time']), (int) ($last['checked'] ?? 0), (int) ($last['issues'] ?? 0))) . '</p>';
+            }
+            $pres = null;
+            if (isset($_POST['tegatai_plugin_check']) && check_admin_referer('tegatai_plugin_check')) {
+                if (class_exists('Tegatai_Plugin_Integrity')) { $pres = Tegatai_Plugin_Integrity::check(); }
+            }
+            echo '<form method="post" style="margin:12px 0;">';
+            wp_nonce_field('tegatai_plugin_check', '_wpnonce', true, true);
+            echo '<button class="button button-primary" name="tegatai_plugin_check" value="1">' . esc_html__('Check plugins', 'tegatai-secure') . '</button>';
+            echo '</form>';
+            if (is_array($pres)) {
+                echo '<div class="teg-stat-row" style="margin-top:20px;">';
+                echo '<div class="teg-stat-box"><span class="teg-stat-num" style="color:var(--teg-primary);">' . (int) $pres['checked'] . '</span><span class="teg-stat-label">' . esc_html__('Checked', 'tegatai-secure') . '</span></div>';
+                echo '<div class="teg-stat-box"><span class="teg-stat-num" style="color:var(--teg-danger);">' . (int) $pres['issues'] . '</span><span class="teg-stat-label">' . esc_html__('Changed', 'tegatai-secure') . '</span></div>';
+                echo '<div class="teg-stat-box"><span class="teg-stat-num" style="color:#6b7280;">' . (int) $pres['unverifiable'] . '</span><span class="teg-stat-label">' . esc_html__('Not checkable', 'tegatai-secure') . '</span></div>';
+                echo '</div>';
+                $labels = [
+                    'clean'        => ['#15803d', __('clean', 'tegatai-secure')],
+                    'notice'       => ['#d97706', __('missing or extra non-PHP files', 'tegatai-secure')],
+                    'issues'       => ['#b91c1c', __('changed or extra PHP files', 'tegatai-secure')],
+                    'unverifiable' => ['#6b7280', __('not on WordPress.org', 'tegatai-secure')],
+                ];
+                echo '<div class="teg-table" style="margin-top:16px;"><table class="widefat striped"><thead><tr><th>' . esc_html__('Plugin', 'tegatai-secure') . '</th><th>' . esc_html__('Version', 'tegatai-secure') . '</th><th>' . esc_html__('Result', 'tegatai-secure') . '</th></tr></thead><tbody>';
+                foreach ($pres['plugins'] as $p) {
+                    $l = $labels[$p['status']] ?? ['#374151', $p['status']];
+                    echo '<tr><td>' . esc_html($p['name']) . '</td><td><code>' . esc_html($p['version']) . '</code></td><td><strong style="color:' . esc_attr($l[0]) . ';">' . esc_html($l[1]) . '</strong>';
+                    $lists = [__('Modified', 'tegatai-secure') => $p['modified'], __('Missing', 'tegatai-secure') => $p['missing'], __('Extra', 'tegatai-secure') => $p['extra']];
+                    foreach ($lists as $title => $files) {
+                        if (!$files) continue;
+                        echo '<details style="margin-top:4px;"><summary>' . esc_html($title) . ' (' . count($files) . ')</summary><div style="font-family:monospace; font-size:11px; word-break:break-all;">';
+                        foreach ($files as $f) echo esc_html($f) . '<br>';
+                        echo '</div></details>';
+                    }
+                    echo '</td></tr>';
+                }
+                echo '</tbody></table></div>';
+                if ($pres['issues']) {
+                    echo '<p class="teg-switch-desc" style="display:block; margin-top:12px;">' . esc_html__('Tegatai does not change plugin files. To restore a plugin, delete and reinstall it, or reinstall the same version via WP-CLI: wp plugin install <slug> --version=<version> --force', 'tegatai-secure') . '</p>';
+                }
+            }
             echo '</div></div>';
         }
         elseif ($tab == 'options') {

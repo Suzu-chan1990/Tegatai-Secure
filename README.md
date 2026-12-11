@@ -10,7 +10,7 @@ Security plugin for WordPress. It combines a firewall, login protection, anti-sp
 
 Rules that the web server can enforce are written to `tegatai-nginx.conf` (nginx) or `.htaccess` (Apache, LiteSpeed), so those requests are blocked before PHP starts. Everything else runs inside WordPress. Every module can be switched on and off on its own.
 
-Current version: `2.3.0` – see [CHANGELOG.md](CHANGELOG.md).
+Current version: `2.3.1` – see [CHANGELOG.md](CHANGELOG.md).
 
 ---
 
@@ -164,6 +164,7 @@ The enabled headers are sent by PHP and written into the server rules (nginx fil
 * Main scanner: runs in the background in steps; compares the WordPress core files with the official checksums and plugin and theme files with a saved snapshot
 * Malware scanner: searches PHP and JS files for typical backdoor and obfuscation patterns
 * WordPress core check against the checksums of WordPress.org (read only; repairs go through "Re-install version" under Dashboard → Updates)
+* Plugin check against the checksums of WordPress.org: modified, missing and extra files per plugin (read only; plugins not hosted on WordPress.org cannot be checked), also as `wp tegatai plugin-integrity`
 * File integrity monitor for plugins, must-use plugins and themes
 * Database scan for injected scripts in posts, post meta, comments, options and user meta
 * Option scan for suspicious values in `wp_options`, with an exception list
@@ -218,11 +219,11 @@ Protects your own endpoints (match by "contains", exact path or regex) with a st
 
 ### The Hive (separate page)
 
-Shares IP bans between your own WordPress sites. Messages are signed with Ed25519 and encrypted (X25519); with the optional post-quantum key (v3) they are signed with Ed25519 and ML-DSA-65 and encrypted with X-Wing (X25519 + ML-KEM-768). Sites without a key can use HMAC-SHA256. A switch limits the Hive to post-quantum peers. Per-peer rate limit, ban duration and a never-ban list; whitelisted, private and server IPs are never banned.
+Shares IP bans between your own WordPress sites. Messages are signed with Ed25519 and encrypted (X25519); with the optional post-quantum key (v3) they are signed with Ed25519 and ML-DSA-65 and encrypted with X-Wing (X25519 + ML-KEM-768). Sites without a key can use HMAC-SHA256. A switch limits the Hive to post-quantum peers. Network overview: every post-quantum node reports its versions, last backup, active bans, pending updates and warnings once an hour, shown as one table on the Hive page. Per-peer rate limit, ban duration and a never-ban list; whitelisted, private and server IPs are never banned.
 
 ### WP-CLI
 
-`wp tegatai hive-keygen [--pq]`, `wp tegatai hive-pubkey [--pq]`, `wp tegatai backup-keygen [--pq]` and `wp tegatai pq-selftest`.
+`wp tegatai hive-keygen [--pq]`, `wp tegatai hive-pubkey [--pq]`, `wp tegatai backup-keygen [--pq]`, `wp tegatai pq-selftest` and `wp tegatai plugin-integrity`.
 
 ---
 
@@ -407,6 +408,7 @@ wp tegatai hive-keygen [--pq]        # print the Hive key file of this site (--p
 wp tegatai hive-pubkey [--pq]        # print the peer line of this site
 wp tegatai backup-keygen [--pq]      # print the backup key file of this site (--pq: post-quantum key)
 wp tegatai pq-selftest               # check the post-quantum code with this PHP
+wp tegatai plugin-integrity          # check the plugins against the WordPress.org checksums
 ```
 
 Run them as the PHP-FPM user of the site.
@@ -498,9 +500,10 @@ GeoIP lookups are local. Tegatai only contacts these services when the matching 
 | Cloudflare Turnstile | anti-spam / login (optional) | Turnstile token |
 | Google reCAPTCHA | anti-spam / login (optional, instead of Turnstile) | reCAPTCHA token |
 | `api.wordpress.org` | core file check | WordPress version and locale |
+| `downloads.wordpress.org` | plugin check (only when started) | slug and version of each plugin |
 | `wpvulnerability.net` | daily vulnerability check of installed plugins (optional, off by default) | plugin slugs |
 | your webhook URL | Discord / Slack notifications (optional) | event text, IP, user agent |
-| your own sites | The Hive (optional) | signed and encrypted ban messages |
+| your own sites | The Hive (optional) | signed and encrypted ban messages; hourly status report to post-quantum peers |
 | `api.github.com` | update check of the GitHub edition (admin, WP-Cron, WP-CLI) | request for the release information |
 
 ---

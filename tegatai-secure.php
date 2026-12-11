@@ -3,7 +3,7 @@
  * Plugin Name: Tegatai Secure
  * Plugin URI: https://anime-mitsuketa.tokyo/
  * Description: Firewall, login protection with 2FA, anti-spam, scanners, server rules, encrypted database backups and IP ban sharing between your own sites.
- * Version: 2.3.0
+ * Version: 2.3.1
  * Author: Saguya
  * License: GPLv2 or later
  * Text Domain: tegatai-secure
@@ -185,7 +185,7 @@ function tegatai_install_db() {
 register_activation_hook( __FILE__, 'tegatai_install_db' );
 
 
-define( 'TEGATAI_VERSION', '2.3.0' );
+define( 'TEGATAI_VERSION', '2.3.1' );
 define( 'TEGATAI_FILE', __FILE__ );
 define( 'TEGATAI_PATH', plugin_dir_path( __FILE__ ) );
 define( 'TEGATAI_URL', plugin_dir_url( __FILE__ ) );
@@ -538,11 +538,14 @@ add_action( 'admin_notices', function () {
  */
 function tegatai_claim_nonce( $key, $ttl ) {
     $ttl = max( 1, (int) $ttl );
+    // APCu (and some object caches) are shared by all sites of one PHP-FPM pool: scope the key
+    // to this site, otherwise a claim on one site would block the same key on the others.
+    $site = substr( md5( (string) home_url() ), 0, 12 );
     if ( function_exists( 'apcu_add' ) && function_exists( 'apcu_enabled' ) && apcu_enabled() ) {
-        return apcu_add( 'tegatai_' . $key, 1, $ttl );
+        return apcu_add( 'tegatai_' . $site . '_' . $key, 1, $ttl );
     }
     if ( function_exists( 'wp_using_ext_object_cache' ) && wp_using_ext_object_cache() ) {
-        return wp_cache_add( $key, 1, 'tegatai_nonce', $ttl );
+        return wp_cache_add( $site . '_' . $key, 1, 'tegatai_nonce', $ttl );
     }
 
     // DB fallback: INSERT IGNORE on the unique option_name is atomic. The rows use the
@@ -576,6 +579,7 @@ require_once TEGATAI_PATH . 'includes/uploads_monitor.php';
 require_once TEGATAI_PATH . 'includes/cron_monitor.php';
 require_once TEGATAI_PATH . 'includes/option_scanner.php';
 require_once TEGATAI_PATH . 'includes/core_integrity.php';
+require_once TEGATAI_PATH . 'includes/plugin_integrity.php';
 require_once TEGATAI_PATH . 'includes/timeline.php';
 require_once TEGATAI_PATH . 'includes/quarantine.php';
 require_once TEGATAI_PATH . 'includes/cron.php';
@@ -978,6 +982,7 @@ class Tegatai_Security_Core {
         wp_clear_scheduled_hook('tegatai_daily_maintenance');
         wp_clear_scheduled_hook('tegatai_hive_retry_cron');
         wp_clear_scheduled_hook('tegatai_hive_flush');
+        wp_clear_scheduled_hook('tegatai_hive_status_cron');
         wp_clear_scheduled_hook('tegatai_abuseipdb_send');
         wp_clear_scheduled_hook('tegatai_mask_files_check');
         wp_unschedule_hook('tegatai_bg_scan_chunk');

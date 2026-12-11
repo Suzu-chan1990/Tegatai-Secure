@@ -2,7 +2,7 @@
 # This file is distributed under the GPLv2 or later.
 msgid ""
 msgstr ""
-"Project-Id-Version: Tegatai Secure 2.3.0\n"
+"Project-Id-Version: Tegatai Secure 2.3.1\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/tegatai-secure\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -3049,4 +3049,189 @@ msgstr ""
 
 #: includes/hive.php
 msgid "Use this line instead of the ed25519 line in the peer list of every other node that already runs Tegatai 2.3:"
+msgstr ""
+
+#: includes/hive.php
+#, php-format
+msgid "%d node(s) did not accept the last report"
+msgstr ""
+
+#: includes/hive.php
+#, php-format
+msgid "%s ago"
+msgstr ""
+
+#: includes/hive.php
+msgid "Bans"
+msgstr ""
+
+#: includes/admin.php
+msgid "Changed"
+msgstr ""
+
+#: includes/admin.php
+msgid "Check plugins"
+msgstr ""
+
+#: includes/admin.php
+msgid "Compares the files of every installed plugin with the official checksums of WordPress.org (downloads.wordpress.org). Plugins that are not hosted on WordPress.org cannot be checked. Sent: plugin slug and version."
+msgstr ""
+
+#: includes/hive.php
+msgid "Every node with a post-quantum key sends a short status to its v3 peers once an hour (signed and encrypted): versions, last backup, active bans, pending updates and warnings. No personal data, secrets or paths. Nodes need Tegatai 2.3.1 or newer."
+msgstr ""
+
+#: includes/admin.php
+msgid "Extra"
+msgstr ""
+
+#: includes/hive.php
+msgid "Hive queue backlog"
+msgstr ""
+
+#: includes/hive.php
+msgid "Hourly status report for the network overview, only to post-quantum (v3) peers."
+msgstr ""
+
+#: includes/hive.php
+msgid "Last backup"
+msgstr ""
+
+#: includes/admin.php
+#, php-format
+msgid "Last check: %1$s, %2$d plugin(s) checked, %3$d with changes."
+msgstr ""
+
+#: includes/admin.php
+msgid "Missing"
+msgstr ""
+
+#: includes/admin.php
+msgid "Modified"
+msgstr ""
+
+#: includes/hive.php
+msgid "Network Overview"
+msgstr ""
+
+#: includes/hive.php
+msgid "Node"
+msgstr ""
+
+#: includes/admin.php
+msgid "Not checkable"
+msgstr ""
+
+#: includes/hive.php
+#, php-format
+msgid "Own status last sent %s ago."
+msgstr ""
+
+#: includes/admin.php
+msgid "Plugin Integrity"
+msgstr ""
+
+#: includes/hive.php
+msgid "Report"
+msgstr ""
+
+#: includes/admin.php
+msgid "Result"
+msgstr ""
+
+#: includes/hive.php
+msgid "Send my status now"
+msgstr ""
+
+#: includes/hive.php
+msgid "Share status with peers"
+msgstr ""
+
+#: includes/hive.php
+#, php-format
+msgid "Status sent: %1$d of %2$d post-quantum peers accepted it."
+msgstr ""
+
+#: includes/admin.php
+msgid "Tegatai does not change plugin files. To restore a plugin, delete and reinstall it, or reinstall the same version via WP-CLI: wp plugin install <slug> --version=<version> --force"
+msgstr ""
+
+#: includes/admin.php
+msgid "Version"
+msgstr ""
+
+#: includes/hive.php
+msgid "Warnings"
+msgstr ""
+
+#: includes/hive.php
+msgid "WordPress update"
+msgstr ""
+
+#: includes/admin.php
+msgid "changed or extra PHP files"
+msgstr ""
+
+#: includes/hive.php
+msgid "changed plugin files"
+msgstr ""
+
+#: includes/admin.php
+msgid "clean"
+msgstr ""
+
+#: includes/hive.php
+msgid "debug output visible"
+msgstr ""
+
+#: includes/admin.php
+msgid "missing or extra non-PHP files"
+msgstr ""
+
+#: includes/hive.php
+msgid "no backup for 8 days"
+msgstr ""
+
+#: includes/hive.php
+msgid "no report yet"
+msgstr ""
+
+#: includes/hive.php
+msgid "no secrets path"
+msgstr ""
+
+#: includes/admin.php
+msgid "not on WordPress.org"
+msgstr ""
+
+#: includes/hive.php
+msgid "now"
+msgstr ""
+
+#: includes/hive.php
+msgid "plugin updates"
+msgstr ""
+
+#: includes/hive.php
+msgid "post-quantum Hive key"
+msgstr ""
+
+#: includes/hive.php
+msgid "post-quantum backup key"
+msgstr ""
+
+#: includes/hive.php
+msgid "post-quantum self test failed"
+msgstr ""
+
+#: includes/hive.php
+msgid "secrets in the database"
+msgstr ""
+
+#: includes/hive.php
+msgid "this site"
+msgstr ""
+
+#: includes/hive.php
+msgid "Hive messages undelivered for over 2 hours"
 msgstr ""

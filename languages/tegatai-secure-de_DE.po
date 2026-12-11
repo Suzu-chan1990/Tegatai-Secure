@@ -1,7 +1,7 @@
 #
 msgid ""
 msgstr ""
-"Project-Id-Version: Tegatai Secure 2.3.0\n"
+"Project-Id-Version: Tegatai Secure 2.3.1\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/tegatai-secure\n"
 "POT-Creation-Date: 2026-11-23T20:53:21+00:00\n"
 "PO-Revision-Date: 2026-11-23 12:55+0100\n"
@@ -3515,3 +3515,188 @@ msgstr "Dieser Knoten hat noch keinen Post-Quanten-Hive-Schlüssel (siehe Hive-S
 #: includes/hive.php
 msgid "Use this line instead of the ed25519 line in the peer list of every other node that already runs Tegatai 2.3:"
 msgstr "Diese Zeile statt der ed25519-Zeile in die Peer-Liste jedes anderen Knotens eintragen, auf dem schon Tegatai 2.3 läuft:"
+
+#: includes/hive.php
+#, php-format
+msgid "%d node(s) did not accept the last report"
+msgstr "%d Knoten haben den letzten Bericht nicht angenommen"
+
+#: includes/hive.php
+#, php-format
+msgid "%s ago"
+msgstr "vor %s"
+
+#: includes/hive.php
+msgid "Bans"
+msgstr "Sperren"
+
+#: includes/admin.php
+msgid "Changed"
+msgstr "Verändert"
+
+#: includes/admin.php
+msgid "Check plugins"
+msgstr "Plugins prüfen"
+
+#: includes/admin.php
+msgid "Compares the files of every installed plugin with the official checksums of WordPress.org (downloads.wordpress.org). Plugins that are not hosted on WordPress.org cannot be checked. Sent: plugin slug and version."
+msgstr "Vergleicht die Dateien jedes installierten Plugins mit den offiziellen Prüfsummen von WordPress.org (downloads.wordpress.org). Plugins, die nicht auf WordPress.org liegen, lassen sich nicht prüfen. Gesendet werden: Slug und Version des Plugins."
+
+#: includes/hive.php
+msgid "Every node with a post-quantum key sends a short status to its v3 peers once an hour (signed and encrypted): versions, last backup, active bans, pending updates and warnings. No personal data, secrets or paths. Nodes need Tegatai 2.3.1 or newer."
+msgstr "Jeder Knoten mit Post-Quanten-Schlüssel schickt einmal pro Stunde einen kurzen Status an seine v3-Peers (signiert und verschlüsselt): Versionen, letztes Backup, aktive Sperren, offene Updates und Warnungen. Keine personenbezogenen Daten, keine Secrets, keine Pfade. Die Knoten brauchen Tegatai 2.3.1 oder neuer."
+
+#: includes/admin.php
+msgid "Extra"
+msgstr "Zusätzlich"
+
+#: includes/hive.php
+msgid "Hive queue backlog"
+msgstr "Hive-Warteschlange staut sich"
+
+#: includes/hive.php
+msgid "Hourly status report for the network overview, only to post-quantum (v3) peers."
+msgstr "Stündlicher Statusbericht für die Netzwerk-Übersicht, nur an Post-Quanten-Peers (v3)."
+
+#: includes/hive.php
+msgid "Last backup"
+msgstr "Letztes Backup"
+
+#: includes/admin.php
+#, php-format
+msgid "Last check: %1$s, %2$d plugin(s) checked, %3$d with changes."
+msgstr "Letzte Prüfung: %1$s, %2$d Plugins geprüft, %3$d mit Änderungen."
+
+#: includes/admin.php
+msgid "Missing"
+msgstr "Fehlt"
+
+#: includes/admin.php
+msgid "Modified"
+msgstr "Verändert"
+
+#: includes/hive.php
+msgid "Network Overview"
+msgstr "Netzwerk-Übersicht"
+
+#: includes/hive.php
+msgid "Node"
+msgstr "Knoten"
+
+#: includes/admin.php
+msgid "Not checkable"
+msgstr "Nicht prüfbar"
+
+#: includes/hive.php
+#, php-format
+msgid "Own status last sent %s ago."
+msgstr "Eigener Status zuletzt vor %s gesendet."
+
+#: includes/admin.php
+msgid "Plugin Integrity"
+msgstr "Plugin-Integrität"
+
+#: includes/hive.php
+msgid "Report"
+msgstr "Bericht"
+
+#: includes/admin.php
+msgid "Result"
+msgstr "Ergebnis"
+
+#: includes/hive.php
+msgid "Send my status now"
+msgstr "Meinen Status jetzt senden"
+
+#: includes/hive.php
+msgid "Share status with peers"
+msgstr "Status mit Peers teilen"
+
+#: includes/hive.php
+#, php-format
+msgid "Status sent: %1$d of %2$d post-quantum peers accepted it."
+msgstr "Status gesendet: %1$d von %2$d Post-Quanten-Peers haben ihn angenommen."
+
+#: includes/admin.php
+msgid "Tegatai does not change plugin files. To restore a plugin, delete and reinstall it, or reinstall the same version via WP-CLI: wp plugin install <slug> --version=<version> --force"
+msgstr "Tegatai ändert keine Plugin-Dateien. Zum Wiederherstellen das Plugin löschen und neu installieren oder dieselbe Version per WP-CLI neu installieren: wp plugin install <slug> --version=<version> --force"
+
+#: includes/admin.php
+msgid "Version"
+msgstr "Version"
+
+#: includes/hive.php
+msgid "Warnings"
+msgstr "Warnungen"
+
+#: includes/hive.php
+msgid "WordPress update"
+msgstr "WordPress-Update"
+
+#: includes/admin.php
+msgid "changed or extra PHP files"
+msgstr "veränderte oder zusätzliche PHP-Dateien"
+
+#: includes/hive.php
+msgid "changed plugin files"
+msgstr "veränderte Plugin-Dateien"
+
+#: includes/admin.php
+msgid "clean"
+msgstr "sauber"
+
+#: includes/hive.php
+msgid "debug output visible"
+msgstr "Debug-Ausgabe sichtbar"
+
+#: includes/admin.php
+msgid "missing or extra non-PHP files"
+msgstr "fehlende oder zusätzliche Nicht-PHP-Dateien"
+
+#: includes/hive.php
+msgid "no backup for 8 days"
+msgstr "seit 8 Tagen kein Backup"
+
+#: includes/hive.php
+msgid "no report yet"
+msgstr "noch kein Bericht"
+
+#: includes/hive.php
+msgid "no secrets path"
+msgstr "kein Secrets-Pfad"
+
+#: includes/admin.php
+msgid "not on WordPress.org"
+msgstr "nicht auf WordPress.org"
+
+#: includes/hive.php
+msgid "now"
+msgstr "jetzt"
+
+#: includes/hive.php
+msgid "plugin updates"
+msgstr "Plugin-Updates"
+
+#: includes/hive.php
+msgid "post-quantum Hive key"
+msgstr "Post-Quanten-Hive-Schlüssel"
+
+#: includes/hive.php
+msgid "post-quantum backup key"
+msgstr "Post-Quanten-Backup-Schlüssel"
+
+#: includes/hive.php
+msgid "post-quantum self test failed"
+msgstr "Post-Quanten-Selbsttest fehlgeschlagen"
+
+#: includes/hive.php
+msgid "secrets in the database"
+msgstr "Secrets in der Datenbank"
+
+#: includes/hive.php
+msgid "this site"
+msgstr "diese Seite"
+
+#: includes/hive.php
+msgid "Hive messages undelivered for over 2 hours"
+msgstr "Hive-Nachrichten seit über 2 Stunden nicht zugestellt"
