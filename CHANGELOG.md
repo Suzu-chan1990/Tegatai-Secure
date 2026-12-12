@@ -1,3 +1,20 @@
+## [2.3.2] - Recovery sheet, tamper-evident log, Hive forward secrecy, PQ TLS check
+
+### Added
+
+* **Post-quantum backup key without SSH:** admin-post action `tegatai_pq_keygen_download` (manage_options, nonce) returns a new `tegatai-backup-pq-key.php` as a download; nothing is stored. Refused while a post-quantum key exists. `Tegatai_Backup::pq_key_file_content()` builds the file for a seed/public key.
+* **Recovery sheet (Shamir 2 of 3):** new `includes/backup_recovery.php` with `Tegatai_Shamir` (GF(256), AES polynomial 0x11b, degree-1 polynomial per byte). Share text `TGS1-<key id>-<split id>-<x>-<base32 share in groups of 4>-<check>`; key id = first 8 hex of SHA-256 of the X-Wing public key, split id random per sheet, check = first 4 hex of SHA-256 of the text before it; look-alike characters (0/O, 1/I/L, 8/B) are forgiven per field. Admin-post `tegatai_recovery_sheet` (Sudo PIN, logged) prints a standalone page with the three shares as text and QR code; `tegatai_recovery_restore` and `wp tegatai backup-key-restore` combine two shares, check the key id and return the key file; `wp tegatai backup-key-shares` prints shares.
+* **Tamper-evident log:** new `includes/log_chain.php`, column `chain char(64)` in `tegatai_logs` (DB version 1.2). Each entry is sealed after the request under `GET_LOCK` (chain = SHA-256 of the previous chain value and id, time, type, IP, message, user agent), so parallel requests cannot fork the chain. Daily anchor (`tegatai_log_anchors`, last 60) in the daily maintenance; optional by e-mail to the admin address and/or the alert webhook (`tegatai_log_anchor_opts`). "Verify log chain" (Logs tab) and `wp tegatai log-verify` recompute the chain from the oldest remaining entry and compare the anchors. "Clear Logs" archives the anchors and starts the new chain with an AUDIT entry naming the previous head.
+* **Hive forward secrecy:** each v3 node keeps a daily X-Wing seed per UTC day (private file `hive-epoch-<suffix>.php` in the data folder, PHP guard, `0600`, locked read-modify-write; seeds older than the previous day are deleted). Payload `type: epoch` announces the public key to v3 peers (hourly cron and "Send my status now", tracked per peer in `tegatai_hive_epoch_sent`); peers keep it in `tegatai_hive_epoch_peers` and encrypt to it (inner field `epoch`). A message for an expired daily key is refused; without a daily key the long-term key is used.
+* **Log anchors in the Hive status:** the status carries the current chain values at the last 7 anchors; the receiver keeps up to 30 per node and flags "history changed" when a known value differs ("cleared" when the ids go back).
+* **Network overview:** every column except the node has a Hide / Show button in its header; hidden columns stay in place and their values are replaced by a red "hidden" marker, without reloading (localStorage `tegatai_hive_hidden_cols`). New columns FS and Log.
+* **Site Health:** test "Post-quantum TLS" (`includes/site_health.php`): reads `SSL_CURVE` / `SSL_GROUP` of the current request if the server passes it, otherwise a loopback request that offers only `X25519MLKEM768` (via `http_api_curl`); cURL error 59 means PHP's own TLS library cannot offer the group ("cannot be checked from here", with an `openssl s_client` command). Cached for 12 hours.
+
+### Upgrade notes
+
+* The log table gets the `chain` column on the first admin request; existing entries are sealed in batches.
+* New strings in the language files (de_DE, en_US).
+
 ## [2.3.1] - Plugin integrity and Hive network overview
 
 ### Added

@@ -2,7 +2,7 @@
 # This file is distributed under the GPLv2 or later.
 msgid ""
 msgstr ""
-"Project-Id-Version: Tegatai Secure 2.3.1\n"
+"Project-Id-Version: Tegatai Secure 2.3.2\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/tegatai-secure\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -3234,4 +3234,232 @@ msgstr ""
 
 #: includes/hive.php
 msgid "Hive messages undelivered for over 2 hours"
+msgstr ""
+
+#: includes
+#, php-format
+msgid "%d stored anchor(s) no longer match the log."
+msgstr ""
+
+#: includes
+msgid "A post-quantum backup key already exists. Tegatai does not replace it."
+msgstr ""
+
+#: includes
+msgid "Both shares have the same number. Two different shares are needed."
+msgstr ""
+
+#: includes
+#, php-format
+msgid "Chain intact: %d entries checked."
+msgstr ""
+
+#: includes
+msgid "Chain value"
+msgstr ""
+
+#: includes
+msgid "Create key file (download)"
+msgstr ""
+
+#: includes
+#, php-format
+msgid "Current head: #%1$d · %2$s"
+msgstr ""
+
+#: includes
+msgid "Daily key active (forward secrecy)"
+msgstr ""
+
+#: includes
+msgid "Entry"
+msgstr ""
+
+#: includes
+msgid "Every log entry is chained to the previous one (SHA-256). A deleted or changed entry breaks the chain. Once a day the current chain value (anchor) is stored and can be sent out by e-mail or to the alert webhook; post-quantum Hive peers receive it with the status report. Copies outside the server cannot be changed by an attacker."
+msgstr ""
+
+#: includes
+msgid "Gives back tegatai-backup-pq-key.php; upload it into the secrets folder again."
+msgstr ""
+
+#: includes
+msgid "HTTPS connections use a hybrid key exchange with ML-KEM. Recorded traffic cannot be decrypted later with a quantum computer."
+msgstr ""
+
+#: includes
+msgid "HTTPS connections use only classical key exchange. Traffic recorded today could be decrypted by a future quantum computer (\"harvest now, decrypt later\"). Post-quantum key exchange (X25519MLKEM768) needs OpenSSL 3.5 or newer on the web server; current Chrome, Firefox and Safari already support it. It is a server setting, ask your host or add it to the TLS configuration, e.g. nginx: ssl_ecdh_curve X25519MLKEM768:X25519:secp384r1;"
+msgstr ""
+
+#: includes
+msgid "Hide"
+msgstr ""
+
+#: includes
+msgid "Log"
+msgstr ""
+
+#: includes
+msgid "Log Integrity"
+msgstr ""
+
+#: includes
+msgid "Log: confirmed daily anchors of the tamper-evident log"
+msgstr ""
+
+#: includes
+#, php-format
+msgid "No SSH or WP-CLI? Download a new key file and upload it with SFTP or your host's file manager as %s. Nothing is stored on the server until you upload it."
+msgstr ""
+
+#: includes
+msgid "Post-quantum TLS"
+msgstr ""
+
+#: includes
+msgid "Post-quantum TLS could not be checked from here"
+msgstr ""
+
+#: includes
+msgid "Post-quantum key without SSH and recovery"
+msgstr ""
+
+#: includes
+msgid "Print recovery sheet (2 of 3)"
+msgstr ""
+
+#: includes
+msgid "Print this page now (Ctrl+P). It is not stored anywhere; opening it again creates new shares."
+msgstr ""
+
+#: includes
+msgid "Recovery sheet: splits the key into three shares, any two restore it. Needs the Sudo PIN and opens in a new tab for printing."
+msgstr ""
+
+#: includes
+msgid "Restore key file (download)"
+msgstr ""
+
+#: includes
+msgid "Restore key from two shares"
+msgstr ""
+
+#: includes
+msgid "Security"
+msgstr ""
+
+#: includes
+#, php-format
+msgid "Send the daily anchor by e-mail to %s"
+msgstr ""
+
+#: includes
+msgid "Send the daily anchor to the alert webhook (TEGATAI_ALERT_WEBHOOK)"
+msgstr ""
+
+#: includes
+msgid "Set a Sudo PIN in the secrets file first (Secrets tab). The recovery sheet shows the backup key and is only available with the PIN."
+msgstr ""
+
+#: includes
+#, php-format
+msgid "Share %d of 3"
+msgstr ""
+
+#: includes
+msgid "Show all columns"
+msgstr ""
+
+#: includes
+#, php-format
+msgid "Site: %1$s · Key %2$s · Created %3$s"
+msgstr ""
+
+#: includes
+msgid "Sudo PIN"
+msgstr ""
+
+#: includes
+msgid "Tegatai backup key – recovery sheet"
+msgstr ""
+
+#: includes
+msgid "Tegatai could not find out whether the web server offers post-quantum key exchange (X25519MLKEM768). Check it from a computer with OpenSSL 3.5 or newer:"
+msgstr ""
+
+#: includes
+#, php-format
+msgid "Tegatai log checksum of %1$s\nDate: %2$s\nEntry: #%3$d\nChain: %4$s\n\nKeep this message. If the log is changed later, \"Verify log chain\" in the Logs tab no longer matches this value."
+msgstr ""
+
+#: includes
+#, php-format
+msgid "Tegatai log checksum: %s"
+msgstr ""
+
+#: includes
+#, php-format
+msgid "The chain breaks at entry #%d: entries before it were deleted or changed."
+msgstr ""
+
+#: includes
+msgid "The check digits of a share do not match: please compare it with the sheet again (typing error)."
+msgstr ""
+
+#: includes
+msgid "The post-quantum backup key is split into three shares. Any two shares restore the key (Backups tab: \"Restore key from two shares\", or wp tegatai backup-key-restore). One share alone reveals nothing. Cut the sheet apart and keep the shares in three different places, for example a drawer, a safe and with a trusted person. Shares of different sheets cannot be combined."
+msgstr ""
+
+#: includes
+msgid "The post-quantum backup key with xwing_seed is not on this server, so no recovery sheet can be made here."
+msgstr ""
+
+#: includes
+msgid "The server does not offer post-quantum TLS yet"
+msgstr ""
+
+#: includes
+msgid "The server offers post-quantum TLS (X25519MLKEM768)"
+msgstr ""
+
+#: includes
+msgid "The shares do not give the expected key (key id mismatch)."
+msgstr ""
+
+#: includes
+msgid "The two shares come from different recovery sheets. Use two shares of the same sheet."
+msgstr ""
+
+#: includes
+msgid "This is not a complete Tegatai recovery share (TGS1-…)."
+msgstr ""
+
+#: includes
+msgid "Verify log chain"
+msgstr ""
+
+#: includes
+msgid "Wrong Sudo PIN."
+msgstr ""
+
+#: includes
+#, php-format
+msgid "cleared (%s)"
+msgstr ""
+
+#: includes
+msgid "daily keys (forward secrecy)"
+msgstr ""
+
+#: includes
+#, php-format
+msgid "history changed (%s)"
+msgstr ""
+
+#: includes/hive.php
+msgid "Show"
+msgstr ""
+
+#: includes/hive.php
+msgid "hidden"
 msgstr ""

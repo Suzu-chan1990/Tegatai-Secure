@@ -199,12 +199,17 @@ class Tegatai_Backup {
         } catch (\Throwable $e) {
             return new WP_Error('pq', $e->getMessage());
         }
-        $php = "<?php\n// Tegatai post-quantum backup key (X-Wing: X25519 + ML-KEM-768) of " . home_url() . ". Without xwing_seed the backups cannot be decrypted: keep a copy in a safe place.\n"
+        $php = self::pq_key_file_content($seed, $pk);
+        if (function_exists('sodium_memzero')) sodium_memzero($seed);
+        return $php;
+    }
+
+    /** Content of tegatai-backup-pq-key.php for a seed and its public key (new key or restored from shares). */
+    public static function pq_key_file_content($seed, $pk) {
+        return "<?php\n// Tegatai post-quantum backup key (X-Wing: X25519 + ML-KEM-768) of " . home_url() . ". Without xwing_seed the backups cannot be decrypted: keep a copy in a safe place.\n"
              . "// xwing_public_key alone is enough to create backups; remove xwing_seed from the server copy to keep it offline.\n"
              . "if ( ! defined( 'ABSPATH' ) ) exit;\n"
              . "return [ 'xwing_seed' => '" . base64_encode($seed) . "', 'xwing_public_key' => '" . base64_encode($pk) . "', 'created' => '" . gmdate('c') . "' ];\n";
-        if (function_exists('sodium_memzero')) sodium_memzero($seed);
-        return $php;
     }
 
     // Shell command (run as the site's PHP-FPM user) that creates the post-quantum key file without overwriting one.

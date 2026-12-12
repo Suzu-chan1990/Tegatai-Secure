@@ -87,3 +87,10 @@
     .teg-hive-grid .teg-hive-status { grid-column: auto; }
     .teg-hive-grid .teg-hive-peers { grid-row: auto; }
 }
+
+/* Hive network overview: column toggle and masked values */
+#teg-hive-overview .teg-col-head { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+#teg-hive-overview .teg-col-toggle { font-size: 11px; line-height: 1.6; padding: 0 7px; border: 1px solid #cbd5e1; border-radius: 10px; background: #f8fafc; color: #334155; cursor: pointer; font-weight: 500; }
+#teg-hive-overview .teg-col-toggle:hover { background: #e2e8f0; }
+#teg-hive-overview .teg-col-toggle.is-hidden { background: #fee2e2; border-color: #fca5a5; color: #b91c1c; }
+#teg-hive-overview .teg-col-masked { color: #b91c1c; font-weight: 600; font-size: 12px; }

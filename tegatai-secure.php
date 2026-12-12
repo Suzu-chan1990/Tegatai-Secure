@@ -3,7 +3,7 @@
  * Plugin Name: Tegatai Secure
  * Plugin URI: https://anime-mitsuketa.tokyo/
  * Description: Firewall, login protection with 2FA, anti-spam, scanners, server rules, encrypted database backups and IP ban sharing between your own sites.
- * Version: 2.3.1
+ * Version: 2.3.2
  * Author: Saguya
  * License: GPLv2 or later
  * Text Domain: tegatai-secure
@@ -185,7 +185,7 @@ function tegatai_install_db() {
 register_activation_hook( __FILE__, 'tegatai_install_db' );
 
 
-define( 'TEGATAI_VERSION', '2.3.1' );
+define( 'TEGATAI_VERSION', '2.3.2' );
 define( 'TEGATAI_FILE', __FILE__ );
 define( 'TEGATAI_PATH', plugin_dir_path( __FILE__ ) );
 define( 'TEGATAI_URL', plugin_dir_url( __FILE__ ) );
@@ -609,6 +609,9 @@ require_once TEGATAI_PATH . 'includes/pq.php';
 if (file_exists(TEGATAI_PATH . 'includes/backup.php')) {
     require_once TEGATAI_PATH . 'includes/backup.php';
 }
+require_once TEGATAI_PATH . 'includes/backup_recovery.php';
+require_once TEGATAI_PATH . 'includes/log_chain.php';
+require_once TEGATAI_PATH . 'includes/site_health.php';
 
 require_once TEGATAI_PATH . 'includes/extras.php';
 require_once TEGATAI_PATH . 'includes/twofa.php';
@@ -925,7 +928,7 @@ class Tegatai_Security_Core {
         }
     }
 
-    const DB_VERSION = '1.1';
+    const DB_VERSION = '1.2';
 
     public function check_db_schema() {
         if (get_option('tegatai_db_version') !== self::DB_VERSION) {
@@ -945,6 +948,7 @@ class Tegatai_Security_Core {
             ip varchar(45) NOT NULL,
             message text NOT NULL,
             user_agent text NOT NULL,
+            chain char(64) DEFAULT NULL,
             PRIMARY KEY  (id),
             KEY time (time)
         ) $charset_collate;";
@@ -968,6 +972,11 @@ class Tegatai_Security_Core {
         ));
         if ($default !== null && strtoupper((string) $default) !== 'NULL') {
             $wpdb->query($wpdb->prepare("ALTER TABLE %i ALTER COLUMN `time` DROP DEFAULT", $table_name));
+        }
+
+        // The chain column of the tamper-evident log (1.2) must exist before the version is recorded
+        if (!$wpdb->get_var($wpdb->prepare('SHOW COLUMNS FROM %i LIKE %s', $table_name, 'chain'))) {
+            return false;
         }
 
         update_option('tegatai_db_version', self::DB_VERSION);

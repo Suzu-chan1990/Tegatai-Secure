@@ -21,6 +21,15 @@ if ( ! defined( 'ABSPATH' ) ) { exit; }
 // phpcs:disable WordPress.DB.DirectDatabaseQuery -- Tegatai uses its own tables (logs, settings) and live security data; queries are prepared and caching would serve stale data
 
 class Tegatai_Admin {
+    /**
+     * Asset version = plugin version + file time, so browsers and page caches load a changed
+     * file at once even when the plugin version stays the same.
+     */
+    private static function asset_ver($rel) {
+        $t = @filemtime(TEGATAI_PATH . $rel); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- missing file: plain version
+        return $t ? TEGATAI_VERSION . '.' . $t : TEGATAI_VERSION;
+    }
+
     private $options_slug = 'tegatai_options';
     
     // Settings schema: every key stored in tegatai_options => type. Unknown keys are rejected on save/import.
@@ -106,8 +115,8 @@ class Tegatai_Admin {
     public function enqueue_assets($hook) {
         $page = isset($_GET['page']) ? sanitize_key(wp_unslash($_GET['page'])) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- screen detection only
         if ($page === 'tegatai-secure') {
-            wp_enqueue_style('tegatai-admin', TEGATAI_URL . 'css/admin.css', [], TEGATAI_VERSION);
-            wp_enqueue_script('tegatai-admin', TEGATAI_URL . 'js/admin.js', ['jquery'], TEGATAI_VERSION, ['in_footer' => true]);
+            wp_enqueue_style('tegatai-admin', TEGATAI_URL . 'css/admin.css', [], self::asset_ver('css/admin.css'));
+            wp_enqueue_script('tegatai-admin', TEGATAI_URL . 'js/admin.js', ['jquery'], self::asset_ver('js/admin.js'), ['in_footer' => true]);
             wp_localize_script('tegatai-admin', 'TegataiAdmin', [
                 'ajaxNonce'  => wp_create_nonce('tegatai_ajax_nonce'),
                 'adminNonce' => wp_create_nonce('tegatai_admin_nonce'),
@@ -135,9 +144,9 @@ class Tegatai_Admin {
             ]);
         } elseif (strpos($page, 'tegatai-') === 0) {
             // Subpages (Hive, API Guard, Terminal)
-            wp_enqueue_style('tegatai-subpages', TEGATAI_URL . 'css/subpages.css', [], TEGATAI_VERSION);
+            wp_enqueue_style('tegatai-subpages', TEGATAI_URL . 'css/subpages.css', [], self::asset_ver('css/subpages.css'));
             if ($page === 'tegatai-hive' || $page === 'tegatai-api-guard') {
-                wp_enqueue_script('tegatai-subpages', TEGATAI_URL . 'js/subpages.js', [], TEGATAI_VERSION, ['in_footer' => true]);
+                wp_enqueue_script('tegatai-subpages', TEGATAI_URL . 'js/subpages.js', [], self::asset_ver('js/subpages.js'), ['in_footer' => true]);
                 wp_localize_script('tegatai-subpages', 'TegataiSub', [
                     'ajaxUrl'       => admin_url('admin-ajax.php'),
                     'hiveTestNonce' => wp_create_nonce('tegatai_hive_test_nonce'),
@@ -1201,6 +1210,7 @@ class Tegatai_Admin {
         } else {
             echo '<div style="padding:10px; background:#eff6ff; color:#1e3a8a; border-radius:4px; border:1px solid #bfdbfe; font-size:12px; margin-top:6px;">' . esc_html__('Optional: post-quantum backups (X-Wing: X25519 + ML-KEM-768). New backups can then only be decrypted with this key file; older backups keep their keys. The bundled library (paragonie/pqcrypto_compat) is pure PHP and has not been independently audited; X-Wing also contains X25519, so the classical protection stays. Create the separate key file as the site\'s PHP-FPM user (not as root):', 'tegatai-secure') . '<br><code style="word-break:break-all;">' . esc_html(Tegatai_Backup::pq_keygen_command()) . '</code></div>';
         }
+        if (class_exists('Tegatai_Backup_Recovery')) Tegatai_Backup_Recovery::render_section();
         if ($bkeys['public'] !== '') {
             echo '<div style="padding:10px; background:#dcfce7; color:#15803d; border-radius:4px; border:1px solid #bbf7d0; font-size:12px; margin-top:6px;">🔒 ' . esc_html__('Backup key loaded: X25519 + XChaCha20-Poly1305.', 'tegatai-secure') . ($bkeys['secret'] === '' ? ' ' . esc_html__('Only the public key is on this server: new backups are encrypted, but can only be downloaded decrypted with the private key.', 'tegatai-secure') : '') . '</div>';
         } elseif ($pqkeys['public'] === '') {
@@ -1323,7 +1333,7 @@ data-tegatai-confirm="' . esc_attr__('Save current state as a safe baseline?', '
         
         echo '</div>'; 
     }
-        elseif ($tab == 'logs') { echo '<div class="teg-card"><div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:15px;"><h3>' . esc_html__('Live Traffic Log', 'tegatai-secure') . '</h3><form method="post"><input type="hidden" name="tegatai_action" value="clear_logs">'.wp_kses(wp_nonce_field('tegatai_act_nonce', '_wpnonce', true, false), TEGATAI_KSES_INPUT).'<input type="submit" class="button button-secondary" value="' . esc_attr__('Clear Logs', 'tegatai-secure') . '"  data-tegatai-confirm="' . esc_attr(__('Are you sure?', 'tegatai-secure')) . '"></form></div><div style="max-height:600px; overflow-y:auto; border:1px solid var(--teg-border); border-radius:6px;"><table class="teg-table"><thead><tr><th>' . esc_html__('Time', 'tegatai-secure') . '</th><th>' . esc_html__('Type', 'tegatai-secure') . '</th><th>IP</th><th>' . esc_html__('Message', 'tegatai-secure') . '</th></tr></thead><tbody>'; foreach(Tegatai_Logger::get_logs(200) as $l): $c = in_array($l['type'], ['WAF','FLOOD','BAN-404','AUTH-BAN','SPAM','GEO-BLK'])?'var(--teg-danger)':'var(--teg-text)'; echo "<tr><td>".esc_html($l['time'])."</td><td style='font-weight:bold; color:".esc_attr($c).";'>".esc_html($l['type'])."</td><td><code>".esc_html($l['ip'])."</code></td><td>".esc_html($l['message'])."</td></tr>"; endforeach; echo '</tbody></table></div></div>'; }
+        elseif ($tab == 'logs') { echo '<div class="teg-card"><div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:15px;"><h3>' . esc_html__('Live Traffic Log', 'tegatai-secure') . '</h3><form method="post"><input type="hidden" name="tegatai_action" value="clear_logs">'.wp_kses(wp_nonce_field('tegatai_act_nonce', '_wpnonce', true, false), TEGATAI_KSES_INPUT).'<input type="submit" class="button button-secondary" value="' . esc_attr__('Clear Logs', 'tegatai-secure') . '"  data-tegatai-confirm="' . esc_attr(__('Are you sure?', 'tegatai-secure')) . '"></form></div><div style="max-height:600px; overflow-y:auto; border:1px solid var(--teg-border); border-radius:6px;"><table class="teg-table"><thead><tr><th>' . esc_html__('Time', 'tegatai-secure') . '</th><th>' . esc_html__('Type', 'tegatai-secure') . '</th><th>IP</th><th>' . esc_html__('Message', 'tegatai-secure') . '</th></tr></thead><tbody>'; foreach(Tegatai_Logger::get_logs(200) as $l): $c = in_array($l['type'], ['WAF','FLOOD','BAN-404','AUTH-BAN','SPAM','GEO-BLK'])?'var(--teg-danger)':'var(--teg-text)'; echo "<tr><td>".esc_html($l['time'])."</td><td style='font-weight:bold; color:".esc_attr($c).";'>".esc_html($l['type'])."</td><td><code>".esc_html($l['ip'])."</code></td><td>".esc_html($l['message'])."</td></tr>"; endforeach; echo '</tbody></table></div></div>'; if (class_exists('Tegatai_Log_Chain')) Tegatai_Log_Chain::render_card(); }
     
         elseif ($tab == 'fim') {
             if (isset($_POST['tegatai_fim_build']) && function_exists('check_admin_referer') && check_admin_referer('tegatai_fim_build')) {

@@ -4,7 +4,7 @@ Tags: security, firewall, malware scanner, hardening, 2fa
 Requires at least: 7.2
 Tested up to: 7.3
 Requires PHP: 8.4
-Stable tag: 2.3.1
+Stable tag: 2.3.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -137,6 +137,8 @@ List of active bans with reason, source (this site or a Hive peer) and expiry; s
 * Database backups by hand or daily / weekly by WP-Cron; the newest 7 are kept
 * Always encrypted: with a public-key backup key (X25519, XChaCha20-Poly1305) or with a secret from the secrets file
 * Optional post-quantum backup key: X-Wing (X25519 + ML-KEM-768) in a separate key file
+* Without SSH: create the post-quantum key file in the admin as a download and upload it yourself
+* Recovery sheet: the post-quantum key split into three shares (any two restore it), printable with QR codes
 * Consistent snapshot of InnoDB tables, low memory use (streamed in 1 MB chunks)
 * Download as a gzip SQL file that imports with `mysql` or phpMyAdmin
 
@@ -155,6 +157,7 @@ List of active bans with reason, source (this site or a Hive peer) and expiry; s
 **Logs**
 
 * Event log in its own database table (30 days, at most 5000 entries)
+* Tamper-evident log: every entry is chained to the previous one (SHA-256); daily anchor by e-mail, webhook or to the Hive peers; check in the Logs tab or with `wp tegatai log-verify`
 * Security timeline
 * Terminal: live view of the traffic log in the browser
 
@@ -164,16 +167,16 @@ Protects your own endpoints (match by "contains", exact path or regex) with a st
 
 **The Hive** (separate page)
 
-Shares IP bans between your own WordPress sites. Messages are signed with Ed25519 and encrypted (X25519); with the optional post-quantum key (v3) they are signed with Ed25519 and ML-DSA-65 and encrypted with X-Wing (X25519 + ML-KEM-768). Sites without a key can use HMAC-SHA256. A switch limits the Hive to post-quantum peers. Network overview: every post-quantum node reports its versions, last backup, active bans, pending updates and warnings once an hour, shown as one table on the Hive page. Per-peer rate limit, ban duration and a never-ban list; whitelisted, private and server IPs are never banned.
+Shares IP bans between your own WordPress sites. Messages are signed with Ed25519 and encrypted (X25519); with the optional post-quantum key (v3) they are signed with Ed25519 and ML-DSA-65 and encrypted with X-Wing (X25519 + ML-KEM-768). Sites without a key can use HMAC-SHA256. A switch limits the Hive to post-quantum peers. Forward secrecy: every post-quantum node uses a new daily key for incoming messages and deletes it after two days. Network overview: every post-quantum node reports its versions, last backup, active bans, pending updates, warnings and its log anchors once an hour, shown as one table on the Hive page (the values of single columns can be hidden with Hide / Show). Per-peer rate limit, ban duration and a never-ban list; whitelisted, private and server IPs are never banned.
 
 **WP-CLI**
 
-`wp tegatai hive-keygen [--pq]`, `wp tegatai hive-pubkey [--pq]`, `wp tegatai backup-keygen [--pq]`, `wp tegatai pq-selftest` and `wp tegatai plugin-integrity`.
+`wp tegatai hive-keygen [--pq]`, `wp tegatai hive-pubkey [--pq]`, `wp tegatai backup-keygen [--pq]`, `wp tegatai pq-selftest`, `wp tegatai plugin-integrity`, `wp tegatai backup-key-shares`, `wp tegatai backup-key-restore` and `wp tegatai log-verify`.
 
 = Data storage =
 
 * Settings and the event log: WordPress database (own tables `tegatai_logs`, `tegatai_settings`, `tegatai_quarantine`)
-* Backups, quarantine, logs, snapshots, GeoIP database and the nginx file: `wp-content/uploads/tegatai-secure/`, protected by `.htaccess`, `web.config` and nginx rules
+* Backups, quarantine, logs, snapshots, GeoIP database, the nginx file and the daily Hive keys (deleted after two days): `wp-content/uploads/tegatai-secure/`, protected by `.htaccess`, `web.config` and nginx rules
 * Secrets and keys: only in files that you create outside the web root, or in `wp-config.php`
 
 = Reporting a vulnerability =
@@ -275,6 +278,12 @@ mkdir -p /var/www/example.com/secrets && chmod 700 /var/www/example.com/secrets 
 * The file holds a 32-byte seed (`xwing_seed`) and the public key. Without `xwing_seed` the server can still write backups but not decrypt them (seed kept offline). Other location: `define('TEGATAI_BACKUP_PQ_KEY_FILE', '/path/tegatai-backup-pq-key.php');`
 * **Keep a copy of this key file outside the server as well.**
 
+**Without SSH and recovery sheet (since 2.3.2)**
+
+* **No SSH or WP-CLI:** "Create key file (download)" in the Backups tab creates a new key and offers `tegatai-backup-pq-key.php` as a download. Nothing is stored on the server; upload the file with SFTP or your host's file manager into the folder shown there.
+* **Recovery sheet (2 of 3):** with the Sudo PIN, "Print recovery sheet" splits the seed into three shares (Shamir secret sharing over GF(256)) and opens a printable page with each share as text and QR code. Any two shares restore the key; one share alone reveals nothing. Each sheet is new (shares of different sheets cannot be combined); nothing is stored.
+* **Restore:** "Restore key from two shares" (Backups tab) or `wp tegatai backup-key-restore <share1> <share2>` gives back the key file. Typing errors are caught by check digits.
+
 Without a backup key, backups use the same XChaCha20-Poly1305 chunks with a key derived from `TEGATAI_BACKUP_SECRET` (secrets file). Without either, no backup is written. Older backups (AES-256-GCM from 1.5 to 2.1.0, AES-256-CBC before 1.5) can still be downloaded. AES-256-GCM files are decrypted in memory (PHP has no streaming GCM); for a very large one, the download says how much memory it needs. Decrypted downloads go through a temporary `0600` file in the backup folder, which is deleted right after.
 
 = The Hive =
@@ -317,6 +326,10 @@ https://site-a.example | pq:<public keys of site A>
 * Switch peers one by one: a site can only use the `pq:` line of another site that runs 2.3.0 or newer and has created its post-quantum key.
 * "Post-quantum only" (Hive page) sends to and accepts from `pq:` peers only.
 
+**Forward secrecy (since 2.3.2)**
+
+Every post-quantum node creates a new X-Wing key per day (UTC) for incoming messages, sends its public half to the v3 peers (inside the signed message) and deletes the seed after two days. Peers encrypt to this daily key; a key stolen later cannot decrypt older recorded messages. The daily seeds are kept in a private file of the data folder (random name, PHP guard, `0600`). Without a daily key of a peer (not announced yet, older version) the long-term key is used. The column "FS" of the network overview shows where it is active.
+
 = WP Masking =
 
 Activation:
@@ -354,6 +367,9 @@ wp tegatai hive-pubkey [--pq]        # print the peer line of this site
 wp tegatai backup-keygen [--pq]      # print the backup key file of this site (--pq: post-quantum key)
 wp tegatai pq-selftest               # check the post-quantum code with this PHP
 wp tegatai plugin-integrity          # check the plugins against the WordPress.org checksums
+wp tegatai backup-key-shares         # print three recovery shares of the post-quantum backup key
+wp tegatai backup-key-restore <s1> <s2>  # print the key file restored from two shares
+wp tegatai log-verify                # verify the chain of the event log
 ```
 
 Run them as the PHP-FPM user of the site.
@@ -426,6 +442,7 @@ The web server maps the new paths back to the real files (static files only, nev
 * **v3 (post-quantum hybrid, optional):** every message is signed with Ed25519 and ML-DSA-65 (FIPS 204); both signatures must be valid. The payload is encrypted with XChaCha20-Poly1305 under a key from X-Wing (X25519 + ML-KEM-768, FIPS 203). The signatures are in the message body, not in a header. Both parts are hybrid, so the classical protection stays even if the post-quantum part had a flaw.
 * **v2 (Ed25519):** every site has its own key pair. Messages are signed with the private key; the other sites only know the public key. The payload (IP, reason, level) is encrypted with `crypto_box` (X25519, derived from the same keys).
 * Every message contains the recipient, a timestamp (±60 s) and a one-time request ID.
+* Forward secrecy (v3): messages are encrypted to a daily key of the recipient that is deleted after two days.
 * **v1 (HMAC-SHA256):** for sites without a key. A peer with an Ed25519 key is never accepted over HMAC.
 * Endpoint: `/?rest_route=/tegatai/v1/hive/receive`. Redirects are not followed; a message only counts as delivered when the endpoint itself answers.
 * Per-peer rate limit, ban duration and a never-ban allowlist. Firewall whitelists, private ranges, the server itself and IPs of logged-in admins (30 days) are never banned.
@@ -442,6 +459,7 @@ GeoIP lookups are local. The plugin only contacts these services when the matchi
 * **WordPress.org** (`downloads.wordpress.org`): plugin check against the official checksums, only when you start it (Core tab or WP-CLI). Sent: slug and version of each installed plugin. [Privacy policy](https://wordpress.org/about/privacy/).
 * **WPVulnerability** (`www.wpvulnerability.net`): optional daily vulnerability check of the installed plugins, **off by default** (Scanner tab). Only after you enable it: the plugin slugs are sent once a day. [Privacy policy](https://www.wpvulnerability.com/privacy/).
 * **Your webhook URL** (Discord or Slack, optional): event text, IP address and user agent of the logged event are sent to the URL you enter. [Discord terms](https://discord.com/terms), [Discord privacy policy](https://discord.com/privacy), [Slack terms](https://slack.com/terms-of-service), [Slack privacy policy](https://slack.com/privacy-policy).
+* **Daily log anchor** (optional, off by default): sent by e-mail to the admin address and/or to your webhook URL. Contains the site, date, log entry number and chain value.
 * **Your own sites** (The Hive): signed and encrypted ban messages are sent to the sites in your peer list; post-quantum peers also get the hourly status report of the network overview (can be switched off).
 
 == Screenshots ==
@@ -459,6 +477,13 @@ GeoIP lookups are local. The plugin only contacts these services when the matchi
 11. IP Prison
 
 == Changelog ==
+
+= 2.3.2 =
+* Backups: create the post-quantum key file without SSH (download in the Backups tab), recovery sheet with three shares of which any two restore the key (Shamir 2 of 3, QR codes, check digits), restore from two shares in the admin or with wp tegatai backup-key-restore. New: wp tegatai backup-key-shares.
+* Tamper-evident log: entries are chained with SHA-256; daily anchor (optional by e-mail or webhook, and to post-quantum Hive peers, which notice a rewritten history); "Verify log chain" in the Logs tab and wp tegatai log-verify.
+* The Hive forward secrecy: daily X-Wing keys per node, announced over v3 and deleted after two days.
+* Network overview: the values of single columns can be hidden and shown again (Hide / Show, remembered per browser); new columns FS and Log.
+* Site Health: check whether the web server offers post-quantum TLS (X25519MLKEM768).
 
 = 2.3.1 =
 * Plugin integrity (Core tab and wp tegatai plugin-integrity): compares the files of the installed plugins with the official checksums of WordPress.org and lists modified, missing and extra files. Read only; plugins not hosted on WordPress.org are shown as not checkable.
@@ -559,6 +584,9 @@ GeoIP lookups are local. The plugin only contacts these services when the matchi
 Older versions: see the [full changelog](https://github.com/Suzu-chan1990/Tegatai-Secure).
 
 == Upgrade Notice ==
+
+= 2.3.2 =
+Recovery sheet for the post-quantum backup key, tamper-evident log, forward secrecy for The Hive and a post-quantum TLS check in Site Health. The log table gets a new column on the first admin request.
 
 = 2.3.1 =
 Plugin check against the WordPress.org checksums and a network overview for The Hive. Update all Hive sites so their status reports are accepted.

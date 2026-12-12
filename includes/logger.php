@@ -147,6 +147,8 @@ class Tegatai_Logger {
             ],
             ['%s', '%s', '%s', '%s', '%s']
         );
+        // Chain the new entry at the end of the request (tamper-evident log)
+        if (class_exists('Tegatai_Log_Chain')) Tegatai_Log_Chain::mark();
 
         // --- WEBHOOK ALERTS ---
         // The webhook URL contains a token, so it is a secret (secrets file), never a database setting.
@@ -201,7 +203,12 @@ class Tegatai_Logger {
     public static function clear() {
         global $wpdb;
         $table = $wpdb->prefix . 'tegatai_logs';
+        $head = class_exists('Tegatai_Log_Chain') ? Tegatai_Log_Chain::head() : null;
         $wpdb->query($wpdb->prepare("TRUNCATE TABLE %i", $table));
+        if (class_exists('Tegatai_Log_Chain')) Tegatai_Log_Chain::archive_anchors();
+        // The new chain starts with a note about the cleared one, so the clearing itself is on record
+        $user = wp_get_current_user();
+        self::log('AUDIT', 'Log cleared by ' . ($user && $user->exists() ? $user->user_login : 'system') . ($head ? sprintf('; previous chain head #%d %s', $head['id'], $head['hash']) : ''));
     }
 
     public static function prune_logs($days = 30) {

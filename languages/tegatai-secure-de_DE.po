@@ -1,7 +1,7 @@
 #
 msgid ""
 msgstr ""
-"Project-Id-Version: Tegatai Secure 2.3.1\n"
+"Project-Id-Version: Tegatai Secure 2.3.2\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/tegatai-secure\n"
 "POT-Creation-Date: 2026-11-23T20:53:21+00:00\n"
 "PO-Revision-Date: 2026-11-23 12:55+0100\n"
@@ -3700,3 +3700,231 @@ msgstr "diese Seite"
 #: includes/hive.php
 msgid "Hive messages undelivered for over 2 hours"
 msgstr "Hive-Nachrichten seit über 2 Stunden nicht zugestellt"
+
+#: includes
+#, php-format
+msgid "%d stored anchor(s) no longer match the log."
+msgstr "%d gespeicherte Anker passen nicht mehr zum Protokoll."
+
+#: includes
+msgid "A post-quantum backup key already exists. Tegatai does not replace it."
+msgstr "Es gibt bereits einen Post-Quanten-Backup-Schlüssel. Tegatai ersetzt ihn nicht."
+
+#: includes
+msgid "Both shares have the same number. Two different shares are needed."
+msgstr "Beide Teile haben dieselbe Nummer. Es werden zwei verschiedene Teile gebraucht."
+
+#: includes
+#, php-format
+msgid "Chain intact: %d entries checked."
+msgstr "Kette intakt: %d Einträge geprüft."
+
+#: includes
+msgid "Chain value"
+msgstr "Kettenwert"
+
+#: includes
+msgid "Create key file (download)"
+msgstr "Schlüsseldatei erstellen (Download)"
+
+#: includes
+#, php-format
+msgid "Current head: #%1$d · %2$s"
+msgstr "Aktuelles Ende: #%1$d · %2$s"
+
+#: includes
+msgid "Daily key active (forward secrecy)"
+msgstr "Tagesschlüssel aktiv (Vorwärtsgeheimnis)"
+
+#: includes
+msgid "Entry"
+msgstr "Eintrag"
+
+#: includes
+msgid "Every log entry is chained to the previous one (SHA-256). A deleted or changed entry breaks the chain. Once a day the current chain value (anchor) is stored and can be sent out by e-mail or to the alert webhook; post-quantum Hive peers receive it with the status report. Copies outside the server cannot be changed by an attacker."
+msgstr "Jeder Protokolleintrag ist mit dem vorherigen verkettet (SHA-256). Ein gelöschter oder veränderter Eintrag bricht die Kette. Einmal am Tag wird der aktuelle Kettenwert (Anker) gespeichert und kann per E-Mail oder an den Alarm-Webhook geschickt werden; Post-Quanten-Peers der Hive bekommen ihn mit dem Statusbericht. Kopien außerhalb des Servers kann ein Angreifer nicht ändern."
+
+#: includes
+msgid "Gives back tegatai-backup-pq-key.php; upload it into the secrets folder again."
+msgstr "Gibt tegatai-backup-pq-key.php zurück; lade die Datei wieder in den Secrets-Ordner hoch."
+
+#: includes
+msgid "HTTPS connections use a hybrid key exchange with ML-KEM. Recorded traffic cannot be decrypted later with a quantum computer."
+msgstr "HTTPS-Verbindungen nutzen einen hybriden Schlüsselaustausch mit ML-KEM. Mitgeschnittener Verkehr lässt sich später nicht mit einem Quantenrechner entschlüsseln."
+
+#: includes
+msgid "HTTPS connections use only classical key exchange. Traffic recorded today could be decrypted by a future quantum computer (\"harvest now, decrypt later\"). Post-quantum key exchange (X25519MLKEM768) needs OpenSSL 3.5 or newer on the web server; current Chrome, Firefox and Safari already support it. It is a server setting, ask your host or add it to the TLS configuration, e.g. nginx: ssl_ecdh_curve X25519MLKEM768:X25519:secp384r1;"
+msgstr "HTTPS-Verbindungen nutzen nur klassischen Schlüsselaustausch. Heute mitgeschnittener Verkehr könnte von einem künftigen Quantenrechner entschlüsselt werden („jetzt mitschneiden, später entschlüsseln“). Post-Quanten-Schlüsselaustausch (X25519MLKEM768) braucht OpenSSL 3.5 oder neuer auf dem Webserver; aktuelle Versionen von Chrome, Firefox und Safari unterstützen ihn bereits. Das ist eine Servereinstellung: frag deinen Hoster oder ergänze die TLS-Konfiguration, z. B. nginx: ssl_ecdh_curve X25519MLKEM768:X25519:secp384r1;"
+
+#: includes
+msgid "Hide"
+msgstr "Ausblenden"
+
+#: includes
+msgid "Log"
+msgstr "Protokoll"
+
+#: includes
+msgid "Log Integrity"
+msgstr "Protokoll-Integrität"
+
+#: includes
+msgid "Log: confirmed daily anchors of the tamper-evident log"
+msgstr "Protokoll: bestätigte Tagesanker des manipulationssicheren Protokolls"
+
+#: includes
+#, php-format
+msgid "No SSH or WP-CLI? Download a new key file and upload it with SFTP or your host's file manager as %s. Nothing is stored on the server until you upload it."
+msgstr "Kein SSH oder WP-CLI? Lade eine neue Schlüsseldatei herunter und lade sie per SFTP oder über den Dateimanager deines Hosters als %s hoch. Bis dahin wird nichts auf dem Server gespeichert."
+
+#: includes
+msgid "Post-quantum TLS"
+msgstr "Post-Quanten-TLS"
+
+#: includes
+msgid "Post-quantum TLS could not be checked from here"
+msgstr "Post-Quanten-TLS ließ sich von hier aus nicht prüfen"
+
+#: includes
+msgid "Post-quantum key without SSH and recovery"
+msgstr "Post-Quanten-Schlüssel ohne SSH und Wiederherstellung"
+
+#: includes
+msgid "Print recovery sheet (2 of 3)"
+msgstr "Wiederherstellungsblatt drucken (2 von 3)"
+
+#: includes
+msgid "Print this page now (Ctrl+P). It is not stored anywhere; opening it again creates new shares."
+msgstr "Drucke diese Seite jetzt (Strg+P). Sie wird nirgends gespeichert; beim erneuten Öffnen entstehen neue Teile."
+
+#: includes
+msgid "Recovery sheet: splits the key into three shares, any two restore it. Needs the Sudo PIN and opens in a new tab for printing."
+msgstr "Wiederherstellungsblatt: teilt den Schlüssel in drei Teile, je zwei stellen ihn wieder her. Braucht die Sudo-PIN und öffnet sich zum Drucken in einem neuen Tab."
+
+#: includes
+msgid "Restore key file (download)"
+msgstr "Schlüsseldatei wiederherstellen (Download)"
+
+#: includes
+msgid "Restore key from two shares"
+msgstr "Schlüssel aus zwei Teilen wiederherstellen"
+
+#: includes
+msgid "Security"
+msgstr "Sicherheit"
+
+#: includes
+#, php-format
+msgid "Send the daily anchor by e-mail to %s"
+msgstr "Tagesanker per E-Mail an %s senden"
+
+#: includes
+msgid "Send the daily anchor to the alert webhook (TEGATAI_ALERT_WEBHOOK)"
+msgstr "Tagesanker an den Alarm-Webhook senden (TEGATAI_ALERT_WEBHOOK)"
+
+#: includes
+msgid "Set a Sudo PIN in the secrets file first (Secrets tab). The recovery sheet shows the backup key and is only available with the PIN."
+msgstr "Lege zuerst eine Sudo-PIN in der Secrets-Datei an (Secrets-Tab). Das Wiederherstellungsblatt zeigt den Backup-Schlüssel und gibt es nur mit der PIN."
+
+#: includes
+#, php-format
+msgid "Share %d of 3"
+msgstr "Teil %d von 3"
+
+#: includes
+msgid "Show all columns"
+msgstr "Alle Spalten zeigen"
+
+#: includes
+#, php-format
+msgid "Site: %1$s · Key %2$s · Created %3$s"
+msgstr "Seite: %1$s · Schlüssel %2$s · Erstellt %3$s"
+
+#: includes
+msgid "Sudo PIN"
+msgstr "Sudo-PIN"
+
+#: includes
+msgid "Tegatai backup key – recovery sheet"
+msgstr "Tegatai-Backup-Schlüssel – Wiederherstellungsblatt"
+
+#: includes
+msgid "Tegatai could not find out whether the web server offers post-quantum key exchange (X25519MLKEM768). Check it from a computer with OpenSSL 3.5 or newer:"
+msgstr "Tegatai konnte nicht feststellen, ob der Webserver Post-Quanten-Schlüsselaustausch (X25519MLKEM768) anbietet. Prüfe es von einem Rechner mit OpenSSL 3.5 oder neuer:"
+
+#: includes
+#, php-format
+msgid "Tegatai log checksum of %1$s\nDate: %2$s\nEntry: #%3$d\nChain: %4$s\n\nKeep this message. If the log is changed later, \"Verify log chain\" in the Logs tab no longer matches this value."
+msgstr "Tegatai-Protokoll-Prüfwert von %1$s\nDatum: %2$s\nEintrag: #%3$d\nKette: %4$s\n\nBewahre diese Nachricht auf. Wird das Protokoll später verändert, passt „Protokollkette prüfen“ im Protokoll-Tab nicht mehr zu diesem Wert."
+
+#: includes
+#, php-format
+msgid "Tegatai log checksum: %s"
+msgstr "Tegatai-Protokoll-Prüfwert: %s"
+
+#: includes
+#, php-format
+msgid "The chain breaks at entry #%d: entries before it were deleted or changed."
+msgstr "Die Kette bricht bei Eintrag #%d: Einträge davor wurden gelöscht oder verändert."
+
+#: includes
+msgid "The check digits of a share do not match: please compare it with the sheet again (typing error)."
+msgstr "Die Prüfziffern eines Teils stimmen nicht: bitte noch einmal mit dem Blatt vergleichen (Tippfehler)."
+
+#: includes
+msgid "The post-quantum backup key is split into three shares. Any two shares restore the key (Backups tab: \"Restore key from two shares\", or wp tegatai backup-key-restore). One share alone reveals nothing. Cut the sheet apart and keep the shares in three different places, for example a drawer, a safe and with a trusted person. Shares of different sheets cannot be combined."
+msgstr "Der Post-Quanten-Backup-Schlüssel ist in drei Teile zerlegt. Je zwei Teile stellen den Schlüssel wieder her (Backup-Tab: „Schlüssel aus zwei Teilen wiederherstellen“ oder wp tegatai backup-key-restore). Ein einzelner Teil verrät nichts. Schneide das Blatt auseinander und bewahre die Teile an drei verschiedenen Orten auf, zum Beispiel in einer Schublade, in einem Tresor und bei einer Vertrauensperson. Teile verschiedener Blätter lassen sich nicht kombinieren."
+
+#: includes
+msgid "The post-quantum backup key with xwing_seed is not on this server, so no recovery sheet can be made here."
+msgstr "Der Post-Quanten-Backup-Schlüssel mit xwing_seed liegt nicht auf diesem Server, daher kann hier kein Wiederherstellungsblatt erstellt werden."
+
+#: includes
+msgid "The server does not offer post-quantum TLS yet"
+msgstr "Der Server bietet noch kein Post-Quanten-TLS an"
+
+#: includes
+msgid "The server offers post-quantum TLS (X25519MLKEM768)"
+msgstr "Der Server bietet Post-Quanten-TLS an (X25519MLKEM768)"
+
+#: includes
+msgid "The shares do not give the expected key (key id mismatch)."
+msgstr "Die Teile ergeben nicht den erwarteten Schlüssel (Schlüssel-ID passt nicht)."
+
+#: includes
+msgid "The two shares come from different recovery sheets. Use two shares of the same sheet."
+msgstr "Die beiden Teile stammen von verschiedenen Wiederherstellungsblättern. Nimm zwei Teile vom selben Blatt."
+
+#: includes
+msgid "This is not a complete Tegatai recovery share (TGS1-…)."
+msgstr "Das ist kein vollständiger Tegatai-Wiederherstellungsteil (TGS1-…)."
+
+#: includes
+msgid "Verify log chain"
+msgstr "Protokollkette prüfen"
+
+#: includes
+msgid "Wrong Sudo PIN."
+msgstr "Falsche Sudo-PIN."
+
+#: includes
+#, php-format
+msgid "cleared (%s)"
+msgstr "geleert (%s)"
+
+#: includes
+msgid "daily keys (forward secrecy)"
+msgstr "Tagesschlüssel (Vorwärtsgeheimnis)"
+
+#: includes
+#, php-format
+msgid "history changed (%s)"
+msgstr "Verlauf geändert (%s)"
+
+#: includes/hive.php
+msgid "Show"
+msgstr "Anzeigen"
+
+#: includes/hive.php
+msgid "hidden"
+msgstr "verborgen"

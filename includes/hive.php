@@ -15,6 +15,7 @@ class Tegatai_Hive {
         // Background Worker Queue
         add_action('tegatai_hive_retry_cron', [$this, 'process_retry_queue']);
         add_action('tegatai_hive_flush', [$this, 'process_retry_queue']);
+        add_action('tegatai_hive_status_cron', [__CLASS__, 'push_epoch'], 5);
         add_action('tegatai_hive_status_cron', [__CLASS__, 'push_status']);
         add_action('init', [$this, 'init_cron']);
     }
@@ -522,7 +523,16 @@ class Tegatai_Hive {
         if (is_string($ct) && strlen($ct) === Tegatai_PQ::XWING_CT_BYTES && is_string($nonce)
             && strlen($nonce) === SODIUM_CRYPTO_AEAD_XCHACHA20POLY1305_IETF_NPUBBYTES && is_string($box)) {
             try {
-                $key = self::pq_box_key(Tegatai_PQ::xwing_decaps($own['xwing'], $ct));
+                $seed = $own['xwing'];
+                if (isset($data['epoch'])) {
+                    // Encrypted to a daily key: it must still exist (deleted after two days)
+                    $seeds = self::epoch_seeds();
+                    $seed = $seeds[(int) $data['epoch']] ?? '';
+                    if ($seed === '') {
+                        return new WP_Error('unauthorized', 'Daily key of this message has expired.', ['status' => 403]);
+                    }
+                }
+                $key = self::pq_box_key(Tegatai_PQ::xwing_decaps($seed, $ct));
                 $plain = sodium_crypto_aead_xchacha20poly1305_ietf_decrypt($box, self::PQ_CTX . $ct, $nonce, $key);
                 sodium_memzero($key);
             } catch (\Throwable $e) {
@@ -534,9 +544,12 @@ class Tegatai_Hive {
             return new WP_Error('unauthorized', 'Payload could not be decrypted.', ['status' => 403]);
         }
 
-        // Status reports of the network overview are only accepted over v3
+        // Status reports and daily keys are only accepted over v3
         if (($payload['type'] ?? '') === 'status') {
             return self::store_status($payload, $peer, $claimed_node);
+        }
+        if (($payload['type'] ?? '') === 'epoch') {
+            return self::store_epoch($payload, $claimed_node);
         }
         return self::apply_payload($payload, $peer['url'], $ops);
     }
@@ -596,6 +609,136 @@ class Tegatai_Hive {
         }
 
         return rest_ensure_response(['success' => true, 'message' => 'Threat successfully synced to local node.']);
+    }
+
+    // --- Forward secrecy: daily X-Wing keys (protocol v3) ---
+
+    /**
+     * Every node keeps a fresh X-Wing key per UTC day ("epoch") next to its long-term key and
+     * announces the public half to its v3 peers (inside the signed v3 message). Peers encrypt to
+     * that daily key; seeds older than the previous day are deleted. A key stolen later therefore
+     * cannot decrypt recorded older messages. Without a daily key of the peer (not announced yet,
+     * peer on an older version) the long-term key is used as before.
+     *
+     * The seeds live in a private file of the data folder (random name, PHP exit guard, 0600):
+     * they change every day and are deleted automatically, unlike the long-term key files.
+     */
+    public static function epoch_now() {
+        return intdiv(time(), DAY_IN_SECONDS);
+    }
+
+    private static function epoch_file() {
+        return tegatai_private_file('hive-epoch.php');
+    }
+
+    /** Reads (and with $rotate also creates/rotates) the own daily seeds: [epoch => 32-byte seed]. */
+    private static function epoch_seeds($rotate = false) {
+        $file = self::epoch_file();
+        if (!$rotate && !is_file($file)) return [];
+        if ($rotate) wp_mkdir_p(dirname($file));
+        $fh = @fopen($file, $rotate ? 'c+' : 'r'); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen, WordPress.PHP.NoSilencedErrors.Discouraged -- locked read-modify-write of a private data file
+        if (!$fh) return [];
+        flock($fh, $rotate ? LOCK_EX : LOCK_SH);
+        $raw = stream_get_contents($fh);
+        $seeds = [];
+        $pos = is_string($raw) ? strpos($raw, "\n") : false;
+        $json = $pos !== false ? json_decode(substr($raw, $pos + 1), true) : null;
+        if (is_array($json)) {
+            foreach ($json as $e => $b64) {
+                $s = base64_decode((string) $b64, true);
+                if (is_string($s) && strlen($s) === Tegatai_PQ::SEED_BYTES) $seeds[(int) $e] = $s;
+            }
+        }
+        if ($rotate) {
+            $now = self::epoch_now();
+            $changed = false;
+            foreach (array_keys($seeds) as $e) {
+                if ($e < $now - 1 || $e > $now + 1) { unset($seeds[$e]); $changed = true; }
+            }
+            if (!isset($seeds[$now])) { $seeds[$now] = random_bytes(Tegatai_PQ::SEED_BYTES); $changed = true; }
+            if ($changed) {
+                $out = [];
+                foreach ($seeds as $e => $s) $out[$e] = base64_encode($s);
+                ftruncate($fh, 0);
+                rewind($fh);
+                fwrite($fh, "<?php exit; ?>\n" . wp_json_encode($out)); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite
+                fflush($fh);
+                @chmod($file, 0600); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.file_system_operations_chmod -- private file, may be refused on some hosts
+            }
+        }
+        flock($fh, LOCK_UN);
+        fclose($fh); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+        return $seeds;
+    }
+
+    /** Daily public keys of peers: [node => [epoch => 1216-byte key]] (public data). */
+    private static function peer_epochs() {
+        $all = get_option('tegatai_hive_epoch_peers', []);
+        return is_array($all) ? $all : [];
+    }
+
+    /** [epoch, public key] the sender should use for this peer, or null (long-term key). */
+    private static function peer_epoch_key($node) {
+        $all = self::peer_epochs();
+        $now = self::epoch_now();
+        foreach ([$now, $now - 1] as $e) {
+            if (!empty($all[$node][$e])) {
+                $pk = base64_decode((string) $all[$node][$e], true);
+                if (is_string($pk) && strlen($pk) === Tegatai_PQ::XWING_PK_BYTES) return [$e, $pk];
+            }
+        }
+        return null;
+    }
+
+    /** Stores a daily key announced by a peer (only over v3). */
+    private static function store_epoch(array $p, $node) {
+        $e = (int) ($p['epoch'] ?? 0);
+        $now = self::epoch_now();
+        $pk = base64_decode((string) ($p['pk'] ?? ''), true);
+        if ($e < $now - 1 || $e > $now + 1 || !is_string($pk) || strlen($pk) !== Tegatai_PQ::XWING_PK_BYTES) {
+            return new WP_Error('invalid_payload', 'Invalid daily key.', ['status' => 400]);
+        }
+        $all = self::peer_epochs();
+        $mine = isset($all[$node]) && is_array($all[$node]) ? $all[$node] : [];
+        $mine[$e] = base64_encode($pk);
+        foreach (array_keys($mine) as $k) {
+            if ((int) $k < $now - 1) unset($mine[$k]);
+        }
+        $all[$node] = $mine;
+        update_option('tegatai_hive_epoch_peers', $all, false);
+        return rest_ensure_response(['success' => true, 'message' => 'Daily key stored.']);
+    }
+
+    /**
+     * Rotates the own daily key and announces today's public key to every v3 peer that has not
+     * confirmed it yet (hourly cron and "Send my status now").
+     */
+    public static function push_epoch() {
+        $ops = self::get_options();
+        if (empty($ops['enable_hive']) || self::pq_own_keys() === null) return;
+        $seeds = self::epoch_seeds(true);
+        $now = self::epoch_now();
+        if (empty($seeds[$now])) return; // data folder not writable: no forward secrecy, long-term key stays in use
+        try {
+            $pk = Tegatai_PQ::xwing_public($seeds[$now]);
+        } catch (\Throwable $e) {
+            return;
+        }
+        $sent = get_option('tegatai_hive_epoch_sent', []);
+        if (!is_array($sent)) $sent = [];
+        $ssl_verify = isset($ops['ssl_verify']) ? (bool) $ops['ssl_verify'] : true;
+        $payload = ['type' => 'epoch', 'epoch' => $now, 'pk' => base64_encode($pk)];
+        foreach (self::get_peers($ops) as $node => $peer) {
+            if (empty($peer['pq']) || (int) ($sent[$node] ?? 0) === $now) continue;
+            $answer = self::read_answer(self::send_to_peer($peer, $payload, $ops, $ssl_verify, 5));
+            if ($answer['ok']) $sent[$node] = $now;
+        }
+        update_option('tegatai_hive_epoch_sent', array_intersect_key($sent, self::get_peers($ops)), false);
+    }
+
+    /** Whether forward secrecy is active towards a peer (we hold a current daily key of it). */
+    private static function has_peer_epoch($node) {
+        return self::peer_epoch_key($node) !== null;
     }
 
     // --- Network overview (status reports, v3 only) ---
@@ -664,6 +807,10 @@ class Tegatai_Hive {
             'plugin_updates' => $plugin_updates,
             'pq_hive'        => $pq_hive,
             'pq_backup'      => $pq_backup,
+            'fs'             => !empty(self::epoch_seeds()[self::epoch_now()]),
+            // Current chain values at the recent daily log anchors: peers keep them and notice if
+            // the log history is rewritten later (tamper-evident log)
+            'log'            => class_exists('Tegatai_Log_Chain') ? Tegatai_Log_Chain::chain_at(Tegatai_Log_Chain::recent_anchor_ids(7)) : [],
             'warnings'       => $warn,
         ];
     }
@@ -689,11 +836,34 @@ class Tegatai_Hive {
             'plugin_updates' => max(0, min(10000, (int) ($p['plugin_updates'] ?? 0))),
             'pq_hive'        => !empty($p['pq_hive']),
             'pq_backup'      => !empty($p['pq_backup']),
+            'fs'             => !empty($p['fs']),
             'warnings'       => $warn,
         ];
         $all = get_option('tegatai_hive_status', []);
         if (!is_array($all)) $all = [];
-        $all[$node] = ['url' => $peer['url'], 'received' => time(), 'data' => $clean];
+        $prev = isset($all[$node]) && is_array($all[$node]) ? $all[$node] : [];
+
+        // Log anchors: compare with the values this node reported before
+        $log = [];
+        foreach ((array) ($p['log'] ?? []) as $id => $hash) {
+            if ((int) $id > 0 && is_string($hash) && preg_match('/^[0-9a-f]{64}$/', $hash) && count($log) < 14) $log[(int) $id] = $hash;
+        }
+        $seen = isset($prev['log_seen']) && is_array($prev['log_seen']) ? $prev['log_seen'] : [];
+        $log_alert = (int) ($prev['log_alert'] ?? 0);
+        $log_reset = (int) ($prev['log_reset'] ?? 0);
+        if ($log && $seen && max(array_keys($log)) < max(array_keys($seen))) {
+            // Ids went back: the log on that node was cleared ("Clear Logs" is itself logged there)
+            $seen = [];
+            $log_reset = time();
+        }
+        foreach ($log as $id => $hash) {
+            if (isset($seen[$id]) && !hash_equals($seen[$id], $hash)) $log_alert = time();
+            $seen[$id] = $hash;
+        }
+        krsort($seen);
+        $seen = array_slice($seen, 0, 30, true);
+
+        $all[$node] = ['url' => $peer['url'], 'received' => time(), 'data' => $clean, 'log_seen' => $seen, 'log_alert' => $log_alert, 'log_reset' => $log_reset];
         update_option('tegatai_hive_status', $all, false);
         return rest_ensure_response(['success' => true, 'message' => 'Status stored.']);
     }
@@ -763,28 +933,60 @@ class Tegatai_Hive {
             foreach ($failed as $f) echo '<div style="font-family:monospace; font-size:11px; word-break:break-all;">' . esc_html($f) . '</div>';
             echo '</details>';
         }
-        echo '<div class="teg-table" style="overflow-x:auto;"><table class="widefat striped"><thead><tr>';
-        foreach ([__('Node', 'tegatai-secure'), __('Report', 'tegatai-secure'), 'Tegatai', 'WordPress', 'PHP', __('Last backup', 'tegatai-secure'), __('Bans', 'tegatai-secure'), 'PQ', __('Warnings', 'tegatai-secure')] as $h) {
-            echo '<th>' . esc_html($h) . '</th>';
+        // Columns: key => label. Every column except the node can be hidden (remembered per browser, js/subpages.js).
+        $cols = [
+            'report'   => __('Report', 'tegatai-secure'),
+            'tegatai'  => 'Tegatai',
+            'wp'       => 'WordPress',
+            'php'      => 'PHP',
+            'backup'   => __('Last backup', 'tegatai-secure'),
+            'bans'     => __('Bans', 'tegatai-secure'),
+            'pq'       => 'PQ',
+            'fs'       => 'FS',
+            'log'      => __('Log', 'tegatai-secure'),
+            'warnings' => __('Warnings', 'tegatai-secure'),
+        ];
+        echo '<div class="teg-table" style="overflow-x:auto;"><table class="widefat striped" id="teg-hive-overview" data-label-hide="' . esc_attr__('Hide', 'tegatai-secure') . '" data-label-show="' . esc_attr__('Show', 'tegatai-secure') . '" data-label-hidden="' . esc_attr__('hidden', 'tegatai-secure') . '"><thead><tr><th>' . esc_html__('Node', 'tegatai-secure') . '</th>';
+        foreach ($cols as $key => $label) {
+            echo '<th data-col="' . esc_attr($key) . '"><span class="teg-col-head">' . esc_html($label) . '<button type="button" class="teg-col-toggle" data-col="' . esc_attr($key) . '">' . esc_html__('Hide', 'tegatai-secure') . '</button></span></th>';
         }
         echo '</tr></thead><tbody>';
+        $own_head = class_exists('Tegatai_Log_Chain') ? Tegatai_Log_Chain::head() : null;
         foreach ($rows as $row) {
             $d = $row['data'];
+            $node = self::normalize_node((string) $row['url']);
             $host = wp_parse_url((string) $row['url'], PHP_URL_HOST);
             echo '<tr><td><strong>' . esc_html($host ? $host : (string) $row['url']) . '</strong>' . (!empty($row['self']) ? ' <span style="color:#6b7280;">(' . esc_html__('this site', 'tegatai-secure') . ')</span>' : '') . '</td>';
             if (!is_array($d)) {
-                echo '<td colspan="8" style="color:#6b7280;">' . esc_html__('no report yet', 'tegatai-secure') . '</td></tr>';
+                foreach ($cols as $key => $label) {
+                    echo '<td data-col="' . esc_attr($key) . '"' . ($key === 'report' ? ' style="color:#6b7280;"' : '') . '>' . ($key === 'report' ? esc_html__('no report yet', 'tegatai-secure') : '') . '</td>';
+                }
+                echo '</tr>';
                 continue;
             }
             $age = time() - (int) $row['received'];
             $stale = empty($row['self']) && $age > 3 * HOUR_IN_SECONDS;
-            echo '<td' . ($stale ? ' style="color:#b45309; font-weight:bold;"' : '') . '>' . (!empty($row['self']) ? esc_html__('now', 'tegatai-secure') : esc_html(sprintf(/* translators: %s: time span */ __('%s ago', 'tegatai-secure'), human_time_diff((int) $row['received'])))) . '</td>';
-            echo '<td><code>' . esc_html($d['tegatai']) . '</code></td><td><code>' . esc_html($d['wp']) . '</code></td><td><code>' . esc_html($d['php']) . '</code></td>';
+            echo '<td data-col="report"' . ($stale ? ' style="color:#b45309; font-weight:bold;"' : '') . '>' . (!empty($row['self']) ? esc_html__('now', 'tegatai-secure') : esc_html(sprintf(/* translators: %s: time span */ __('%s ago', 'tegatai-secure'), human_time_diff((int) $row['received'])))) . '</td>';
+            echo '<td data-col="tegatai"><code>' . esc_html($d['tegatai']) . '</code></td><td data-col="wp"><code>' . esc_html($d['wp']) . '</code></td><td data-col="php"><code>' . esc_html($d['php']) . '</code></td>';
             $b = (int) $d['backup'];
-            echo '<td' . ($b < time() - 8 * DAY_IN_SECONDS ? ' style="color:#b91c1c;"' : '') . '>' . ($b ? esc_html(date_i18n('Y-m-d H:i', $b)) . ($d['backup_format'] !== '' ? ' <code>' . esc_html($d['backup_format']) . '</code>' : '') : '–') . '</td>';
-            echo '<td>' . (int) $d['bans'] . '</td>';
-            echo '<td>' . ($d['pq_hive'] ? '⚛️' : '–') . ($d['pq_backup'] ? ' 💾' : '') . '</td>';
-            echo '<td>';
+            echo '<td data-col="backup"' . ($b < time() - 8 * DAY_IN_SECONDS ? ' style="color:#b91c1c;"' : '') . '>' . ($b ? esc_html(date_i18n('Y-m-d H:i', $b)) . ($d['backup_format'] !== '' ? ' <code>' . esc_html($d['backup_format']) . '</code>' : '') : '–') . '</td>';
+            echo '<td data-col="bans">' . (int) $d['bans'] . '</td>';
+            echo '<td data-col="pq">' . ($d['pq_hive'] ? '⚛️' : '–') . (!empty($d['pq_backup']) ? ' 💾' : '') . '</td>';
+            // Forward secrecy: own daily key (this site) or a current daily key of that peer
+            $fs = !empty($row['self']) ? !empty($d['fs']) : self::has_peer_epoch($node);
+            echo '<td data-col="fs">' . ($fs ? '<span style="color:#15803d;" title="' . esc_attr__('Daily key active (forward secrecy)', 'tegatai-secure') . '">✓</span>' : '–') . '</td>';
+            echo '<td data-col="log">';
+            if (!empty($row['self'])) {
+                echo $own_head ? '<code style="font-size:11px;">#' . (int) $own_head['id'] . '</code>' : '–';
+            } elseif (!empty($row['log_alert']) && (int) $row['log_alert'] > time() - 14 * DAY_IN_SECONDS) {
+                echo '<strong style="color:#b91c1c;">' . esc_html(sprintf(/* translators: %s: date */ __('history changed (%s)', 'tegatai-secure'), date_i18n('Y-m-d H:i', (int) $row['log_alert']))) . '</strong>';
+            } elseif (!empty($row['log_reset']) && (int) $row['log_reset'] > time() - 7 * DAY_IN_SECONDS) {
+                echo '<span style="color:#b45309;">' . esc_html(sprintf(/* translators: %s: date */ __('cleared (%s)', 'tegatai-secure'), date_i18n('Y-m-d', (int) $row['log_reset']))) . '</span>';
+            } else {
+                echo !empty($row['log_seen']) ? '<span style="color:#15803d;">✓ ' . count($row['log_seen']) . '</span>' : '–';
+            }
+            echo '</td>';
+            echo '<td data-col="warnings">';
             if (!$d['warnings']) {
                 echo '<span style="color:#15803d;">✓</span>';
             } else {
@@ -797,7 +999,7 @@ class Tegatai_Hive {
             echo '</td></tr>';
         }
         echo '</tbody></table></div>';
-        echo '<p class="teg-switch-desc" style="margin-top:8px;">⚛️ ' . esc_html__('post-quantum Hive key', 'tegatai-secure') . ' · 💾 ' . esc_html__('post-quantum backup key', 'tegatai-secure') . '</p>';
+        echo '<p class="teg-switch-desc" style="margin-top:8px;">⚛️ ' . esc_html__('post-quantum Hive key', 'tegatai-secure') . ' · 💾 ' . esc_html__('post-quantum backup key', 'tegatai-secure') . ' · FS: ' . esc_html__('daily keys (forward secrecy)', 'tegatai-secure') . ' · ' . esc_html__('Log: confirmed daily anchors of the tamper-evident log', 'tegatai-secure') . '</p>';
         echo '<form method="post" style="margin-top:10px;">';
         wp_nonce_field('tegatai_hive_status_now', 'tegatai_hive_status_nonce');
         echo '<button type="submit" class="button button-secondary" name="tegatai_hive_status_now" value="1">' . esc_html__('Send my status now', 'tegatai-secure') . '</button>';
@@ -934,7 +1136,9 @@ class Tegatai_Hive {
 
     private static function send_v3($url, array $peer, array $payload, array $own, $ssl_verify, $timeout) {
         try {
-            $e = Tegatai_PQ::xwing_encaps($peer['pq']['xwing']);
+            // Daily key of the peer (forward secrecy) when known, otherwise its long-term key
+            $epoch = self::peer_epoch_key(self::normalize_node($peer['url']));
+            $e = Tegatai_PQ::xwing_encaps($epoch ? $epoch[1] : $peer['pq']['xwing']);
             $key = self::pq_box_key($e['key']);
             $nonce = random_bytes(SODIUM_CRYPTO_AEAD_XCHACHA20POLY1305_IETF_NPUBBYTES);
             $box = sodium_crypto_aead_xchacha20poly1305_ietf_encrypt(wp_json_encode($payload), self::PQ_CTX . $e['ct'], $nonce, $key);
@@ -946,6 +1150,7 @@ class Tegatai_Hive {
                 'to'        => $peer['url'],
                 'timestamp' => time(),
                 'req_id'    => bin2hex(random_bytes(16)),
+                'epoch'     => $epoch ? $epoch[0] : null,
                 'kem'       => base64_encode($e['ct']),
                 'nonce'     => base64_encode($nonce),
                 'box'       => base64_encode($box),
@@ -1131,6 +1336,7 @@ class Tegatai_Hive {
         if (!current_user_can('manage_options')) wp_die(esc_html__('Access Denied', 'tegatai-secure'));
 
         if (isset($_POST['tegatai_hive_status_now'], $_POST['tegatai_hive_status_nonce']) && wp_verify_nonce(sanitize_key(wp_unslash($_POST['tegatai_hive_status_nonce'])), 'tegatai_hive_status_now')) {
+            self::push_epoch();
             $sent = self::push_status();
             $ok = count(array_filter($sent, function ($r) { return !empty($r['ok']); }));
             echo '<div class="notice notice-' . ($ok === count($sent) ? 'success' : 'warning') . ' is-dismissible" style="margin-top:20px;"><p>' . esc_html(sprintf(/* translators: 1: accepted reports, 2: post-quantum peers */ __('Status sent: %1$d of %2$d post-quantum peers accepted it.', 'tegatai-secure'), $ok, count($sent))) . '</p></div>';
