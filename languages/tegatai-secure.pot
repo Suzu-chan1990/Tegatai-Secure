@@ -3078,7 +3078,7 @@ msgid "Compares the files of every installed plugin with the official checksums 
 msgstr ""
 
 #: includes/hive.php
-msgid "Every node with a post-quantum key sends a short status to its v3 peers once an hour (signed and encrypted): versions, last backup, active bans, pending updates and warnings. No personal data, secrets or paths. Nodes need Tegatai 2.3.1 or newer."
+msgid "Every node with a post-quantum key sends a short status to its v3 peers once an hour (signed and encrypted): versions, last backup, active bans, pending updates and warnings. No personal data, secrets or paths. Nodes need Tegatai 2.3.1 or newer, the Bakkuappu column 2.3.3 or newer."
 msgstr ""
 
 #: includes/admin.php
@@ -3462,4 +3462,86 @@ msgstr ""
 
 #: includes/hive.php
 msgid "hidden"
+msgstr ""
+
+#: includes/admin.php
+#, php-format
+msgid "%1$s detected: its folder %2$s lies inside the web root and is denied by the server rules as well."
+msgstr ""
+
+#: includes/admin.php
+msgid "Checked: not reachable from the web."
+msgstr ""
+
+#: includes/admin.php
+msgid "Still reachable from the web: the .htaccess rules are not active (mod_rewrite or AllowOverride)."
+msgstr ""
+
+#: includes/admin.php
+msgid "Still reachable from the web: reload nginx (after nginx -t) so it reads the updated rules file."
+msgstr ""
+
+#: includes/admin.php
+msgid "Whether the folder is reachable from the web could not be checked."
+msgstr ""
+
+#: includes/hive.php
+msgid "last Bakkuappu job failed"
+msgstr ""
+
+#: includes/hive.php
+msgid "Bakkuappu vault reachable from the web"
+msgstr ""
+
+#: includes/hive.php
+msgid "no key"
+msgstr ""
+
+#: includes/hive.php
+msgid "DB"
+msgstr ""
+
+#: includes/hive.php
+msgid "Files"
+msgstr ""
+
+#: includes/hive.php
+#, php-format
+msgid "%1$d files, %2$s"
+msgstr ""
+
+#: includes/hive.php
+msgid "no schedule"
+msgstr ""
+
+#: includes/hive.php
+msgid "daily"
+msgstr ""
+
+#: includes/hive.php
+msgid "weekly"
+msgstr ""
+
+#: includes/hive.php
+#, php-format
+msgid "last job failed (%s)"
+msgstr ""
+
+#: includes/hive.php
+#, php-format
+msgid "last job aborted (%s)"
+msgstr ""
+
+#: includes/hive.php
+msgid "job running"
+msgstr ""
+
+#: includes/hive.php
+msgctxt "short date"
+msgid "m-d H:i"
+msgstr ""
+
+#: includes/hive.php
+#, php-format
+msgid "Hide column %s"
 msgstr ""

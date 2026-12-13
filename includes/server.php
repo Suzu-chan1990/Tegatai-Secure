@@ -24,6 +24,81 @@ class Tegatai_Server {
     }
 
     /**
+     * Folders of companion plugins that hold sensitive data inside the web root and are denied
+     * by the server rules as well. Detected automatically:
+     *   Bakkuappu (backup plugin): its vault, BAKKUAPPU_VAULT_PATH or uploads/bakkuappu.
+     * A folder outside the web root needs no rule and is left out.
+     *
+     * @return list<array{name:string,path:string,url:string}>
+     */
+    public static function companion_dirs() {
+        $out = [];
+        if (defined('BAKKUAPPU_VERSION')) {
+            $path = '';
+            if (class_exists('Bakkuappu\\Storage\\VaultManager')) {
+                try {
+                    $path = (string) (new \Bakkuappu\Storage\VaultManager())->getVaultPath();
+                } catch (\Throwable $e) {
+                    $path = '';
+                }
+            }
+            if ($path === '') {
+                $path = (defined('BAKKUAPPU_VAULT_PATH') && is_string(BAKKUAPPU_VAULT_PATH) && trim(BAKKUAPPU_VAULT_PATH) !== '')
+                    ? trim(BAKKUAPPU_VAULT_PATH)
+                    : trailingslashit(wp_upload_dir(null, false)['basedir']) . 'bakkuappu';
+            }
+            $url = self::path_to_url($path);
+            if ($url !== '') $out[] = ['name' => 'Bakkuappu', 'path' => untrailingslashit(wp_normalize_path($path)), 'url' => $url];
+        }
+        return $out;
+    }
+
+    /** Fingerprint of companion_dirs(): the rules are written again when it changes. */
+    public static function companion_signature() {
+        return md5((string) wp_json_encode(self::companion_dirs()));
+    }
+
+    // URL of a folder inside the uploads, content or WordPress directory; '' when it lies outside.
+    private static function path_to_url($path) {
+        $p = untrailingslashit(wp_normalize_path((string) $path));
+        $ud = wp_upload_dir(null, false);
+        $bases = [
+            [untrailingslashit(wp_normalize_path($ud['basedir'])), untrailingslashit($ud['baseurl'])],
+            [untrailingslashit(wp_normalize_path(WP_CONTENT_DIR)), untrailingslashit(content_url())],
+            [untrailingslashit(wp_normalize_path(ABSPATH)), untrailingslashit(site_url())],
+        ];
+        foreach ($bases as [$dir, $url]) {
+            if ($dir !== '' && ($p === $dir || strpos($p . '/', $dir . '/') === 0)) {
+                $rel = ltrim(substr($p, strlen($dir)), '/');
+                return $rel === '' ? '' : $url . '/' . implode('/', array_map('rawurlencode', explode('/', $rel)));
+            }
+        }
+        return '';
+    }
+
+    /**
+     * Whether the companion folders are really closed over HTTP (index.html inside the folder
+     * is requested): 'closed', 'open' or 'unknown' per folder. Cached one hour, cleared when the
+     * rules are written.
+     */
+    public static function companion_web_check() {
+        $cached = get_transient('tegatai_companion_check');
+        if (is_array($cached)) return $cached;
+        $res = [];
+        foreach (self::companion_dirs() as $c) {
+            $r = wp_remote_get($c['url'] . '/index.html', ['timeout' => 5, 'redirection' => 0, 'sslverify' => false]);
+            if (is_wp_error($r)) {
+                $res[$c['name']] = 'unknown';
+            } else {
+                $code = (int) wp_remote_retrieve_response_code($r);
+                $res[$c['name']] = $code === 200 ? 'open' : (($code === 403 || $code === 404) ? 'closed' : 'unknown');
+            }
+        }
+        set_transient('tegatai_companion_check', $res, HOUR_IN_SECONDS);
+        return $res;
+    }
+
+    /**
      * TEGATAI FIX: Dual-Engine Support für Apache & LiteSpeed
      */
     // Files and folders in plugins / themes that may still be requested directly as PHP.
@@ -109,6 +184,14 @@ class Tegatai_Server {
         }
         if ($ct !== null) {
             $r[] = 'RewriteRule ^' . ($ct !== '' ? $q($ct) . '/' : '') . 'tegatai-quarantine(/|$) - [F,L]';
+        }
+        // Companion plugins (e.g. the Bakkuappu backup vault), detected automatically
+        foreach (self::companion_dirs() as $c) {
+            $rel = self::htaccess_rel_path($c['url']);
+            if ($rel === null || $rel === '') continue;
+            $r[] = '# Tegatai: ' . $c['name'] . ' folder';
+            // Spaces would split the directive: written as \x20 in the pattern
+            $r[] = 'RewriteRule ^' . str_replace(' ', '\\x20', $q(rawurldecode($rel))) . '(/|$) - [F,L]';
         }
 
         // Always (same as nginx): no PHP execution in uploads. Plugins and themes unless allowed,
@@ -509,6 +592,7 @@ class Tegatai_Server {
         tegatai_protect_directory(tegatai_server_dir());
         delete_transient('tegatai_dir_check'); // re-check the web access to the data folder
         delete_transient('tegatai_include_check'); // re-check which file nginx uses
+        delete_transient('tegatai_companion_check'); // re-check the companion folders
         $rules = self::generate_nginx_content();
         
         $end_marker = "# --- END TEGATAI RULES ---";
@@ -606,6 +690,10 @@ class Tegatai_Server {
         $lines[] = "# Answers Tegatai's check whether nginx uses this file";
         $lines[] = self::include_check_line();
         $lines[] = 'location ^~ "' . $ct_path . '/tegatai-quarantine/"' . $deny;
+        foreach (self::companion_dirs() as $c) {
+            $lines[] = '# ' . $c['name'] . ' folder (detected automatically)';
+            $lines[] = 'location ^~ "' . rawurldecode(self::url_path($c['url'])) . '/"' . $deny;
+        }
         $lines[] = "";
 
         $lines = array_merge($lines, self::nginx_header_lines($ops));

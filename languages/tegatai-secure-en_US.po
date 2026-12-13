@@ -3467,8 +3467,8 @@ msgid "Compares the files of every installed plugin with the official checksums 
 msgstr "Compares the files of every installed plugin with the official checksums of WordPress.org (downloads.wordpress.org). Plugins that are not hosted on WordPress.org cannot be checked. Sent: plugin slug and version."
 
 #: includes/hive.php
-msgid "Every node with a post-quantum key sends a short status to its v3 peers once an hour (signed and encrypted): versions, last backup, active bans, pending updates and warnings. No personal data, secrets or paths. Nodes need Tegatai 2.3.1 or newer."
-msgstr "Every node with a post-quantum key sends a short status to its v3 peers once an hour (signed and encrypted): versions, last backup, active bans, pending updates and warnings. No personal data, secrets or paths. Nodes need Tegatai 2.3.1 or newer."
+msgid "Every node with a post-quantum key sends a short status to its v3 peers once an hour (signed and encrypted): versions, last backup, active bans, pending updates and warnings. No personal data, secrets or paths. Nodes need Tegatai 2.3.1 or newer, the Bakkuappu column 2.3.3 or newer."
+msgstr "Every node with a post-quantum key sends a short status to its v3 peers once an hour (signed and encrypted): versions, last backup, active bans, pending updates and warnings. No personal data, secrets or paths. Nodes need Tegatai 2.3.1 or newer, the Bakkuappu column 2.3.3 or newer."
 
 #: includes/admin.php
 msgid "Extra"
@@ -3852,3 +3852,85 @@ msgstr "Show"
 #: includes/hive.php
 msgid "hidden"
 msgstr "hidden"
+
+#: includes/admin.php
+#, php-format
+msgid "%1$s detected: its folder %2$s lies inside the web root and is denied by the server rules as well."
+msgstr "%1$s detected: its folder %2$s lies inside the web root and is denied by the server rules as well."
+
+#: includes/admin.php
+msgid "Checked: not reachable from the web."
+msgstr "Checked: not reachable from the web."
+
+#: includes/admin.php
+msgid "Still reachable from the web: the .htaccess rules are not active (mod_rewrite or AllowOverride)."
+msgstr "Still reachable from the web: the .htaccess rules are not active (mod_rewrite or AllowOverride)."
+
+#: includes/admin.php
+msgid "Still reachable from the web: reload nginx (after nginx -t) so it reads the updated rules file."
+msgstr "Still reachable from the web: reload nginx (after nginx -t) so it reads the updated rules file."
+
+#: includes/admin.php
+msgid "Whether the folder is reachable from the web could not be checked."
+msgstr "Whether the folder is reachable from the web could not be checked."
+
+#: includes/hive.php
+msgid "last Bakkuappu job failed"
+msgstr "last Bakkuappu job failed"
+
+#: includes/hive.php
+msgid "Bakkuappu vault reachable from the web"
+msgstr "Bakkuappu vault reachable from the web"
+
+#: includes/hive.php
+msgid "no key"
+msgstr "no key"
+
+#: includes/hive.php
+msgid "DB"
+msgstr "DB"
+
+#: includes/hive.php
+msgid "Files"
+msgstr "Files"
+
+#: includes/hive.php
+#, php-format
+msgid "%1$d files, %2$s"
+msgstr "%1$d files, %2$s"
+
+#: includes/hive.php
+msgid "no schedule"
+msgstr "no schedule"
+
+#: includes/hive.php
+msgid "daily"
+msgstr "daily"
+
+#: includes/hive.php
+msgid "weekly"
+msgstr "weekly"
+
+#: includes/hive.php
+#, php-format
+msgid "last job failed (%s)"
+msgstr "last job failed (%s)"
+
+#: includes/hive.php
+#, php-format
+msgid "last job aborted (%s)"
+msgstr "last job aborted (%s)"
+
+#: includes/hive.php
+msgid "job running"
+msgstr "job running"
+
+#: includes/hive.php
+msgctxt "short date"
+msgid "m-d H:i"
+msgstr "m-d H:i"
+
+#: includes/hive.php
+#, php-format
+msgid "Hide column %s"
+msgstr "Hide column %s"

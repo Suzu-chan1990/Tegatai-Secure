@@ -10,7 +10,7 @@ Security plugin for WordPress. It combines a firewall, login protection, anti-sp
 
 Rules that the web server can enforce are written to `tegatai-nginx.conf` (nginx) or `.htaccess` (Apache, LiteSpeed), so those requests are blocked before PHP starts. Everything else runs inside WordPress. Every module can be switched on and off on its own.
 
-Current version: `2.3.2` – see [CHANGELOG.md](CHANGELOG.md).
+Current version: `2.3.3` – see [CHANGELOG.md](CHANGELOG.md).
 
 ---
 
@@ -130,6 +130,7 @@ Taken on an empty demo site with sample data. All IP addresses are documentation
 * Bad bot filter on server level
 * Hotlink protection for images, with a whitelist of allowed domains
 * Own lists of protected folders and blocked files
+* Detects the Bakkuappu backup plugin and denies its vault folder as well, when it lies inside the web root
 
 ### HTTP headers
 

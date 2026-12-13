@@ -743,7 +743,70 @@ class Tegatai_Hive {
 
     // --- Network overview (status reports, v3 only) ---
 
-    const STATUS_WARNINGS = ['secrets_path', 'legacy_secrets', 'pq_selftest', 'no_recent_backup', 'core_update', 'plugin_updates', 'plugin_integrity', 'debug_display', 'hive_queue'];
+    const STATUS_WARNINGS = ['secrets_path', 'legacy_secrets', 'pq_selftest', 'no_recent_backup', 'core_update', 'plugin_updates', 'plugin_integrity', 'debug_display', 'hive_queue', 'bakkuappu_job', 'bakkuappu_vault'];
+
+    /**
+     * Status of the Bakkuappu backup plugin on this site, or null when it is not active.
+     * Read only, no secrets and no paths: version, newest database / files backup (from the file
+     * names in the vault), number and total size of the backups, key mode, schedule and the
+     * result of the last job.
+     */
+    public static function bakkuappu_status() {
+        if (!defined('BAKKUAPPU_VERSION') || !class_exists('Bakkuappu\\Storage\\VaultManager')) return null;
+        $out = ['v' => (string) BAKKUAPPU_VERSION, 'db' => 0, 'files' => 0, 'count' => 0, 'size' => 0, 'mode' => '', 'schedule' => '', 'job' => '', 'job_time' => 0];
+        try {
+            $vault = (string) (new \Bakkuappu\Storage\VaultManager())->getVaultPath();
+            if ($vault !== '' && is_dir($vault) && class_exists('Bakkuappu\\Storage\\BackupFile')) {
+                foreach (glob($vault . DIRECTORY_SEPARATOR . '*.enc') ?: [] as $path) {
+                    $info = \Bakkuappu\Storage\BackupFile::parse(basename($path));
+                    if ($info === null) continue;
+                    $out['count']++;
+                    $out['size'] += (int) @filesize($path); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+                    // Pre-restore snapshots and uploaded files are no regular backups
+                    if (in_array($info['label'], ['prerestore', 'upload'], true)) continue;
+                    if ($info['time'] > $out[$info['kind']]) $out[$info['kind']] = (int) $info['time'];
+                }
+            }
+            if ($vault !== '' && class_exists('Bakkuappu\\Support\\JobLog')) {
+                $job = \Bakkuappu\Support\JobLog::latest($vault);
+                if (is_array($job)) {
+                    $out['job'] = (string) ($job['status'] ?? '');
+                    $out['job_time'] = (int) (!empty($job['finished']) ? $job['finished'] : ($job['started'] ?? 0));
+                }
+            }
+            if (class_exists('Bakkuappu\\Crypt\\KeyRing')) {
+                $ring = \Bakkuappu\Crypt\KeyRing::get();
+                $out['mode'] = $ring->canBackup() ? (string) $ring->mode() : 'none';
+            }
+            if (class_exists('Bakkuappu\\Support\\Settings')) {
+                $out['schedule'] = (string) (\Bakkuappu\Support\Settings::get()['schedule'] ?? '');
+            }
+        } catch (\Throwable $e) {
+            // A broken Bakkuappu install must never break the status report
+        }
+        return $out;
+    }
+
+    /** Validates the Bakkuappu block of a received status report; null when it is missing. */
+    private static function clean_bakkuappu($b) {
+        if (!is_array($b)) return null;
+        $v = (string) ($b['v'] ?? '');
+        $pick = static function ($val, array $allowed) {
+            $val = (string) $val;
+            return in_array($val, $allowed, true) ? $val : '';
+        };
+        return [
+            'v'        => preg_match('/^[0-9A-Za-z.+\-~]{1,32}$/', $v) ? $v : '',
+            'db'       => max(0, (int) ($b['db'] ?? 0)),
+            'files'    => max(0, (int) ($b['files'] ?? 0)),
+            'count'    => max(0, min(1000000, (int) ($b['count'] ?? 0))),
+            'size'     => max(0, (int) ($b['size'] ?? 0)),
+            'mode'     => $pick($b['mode'] ?? '', ['pq', 'sealed', 'symmetric', 'none']),
+            'schedule' => $pick($b['schedule'] ?? '', ['off', 'daily', 'weekly']),
+            'job'      => $pick($b['job'] ?? '', ['done', 'error', 'aborted', 'running']),
+            'job_time' => max(0, (int) ($b['job_time'] ?? 0)),
+        ];
+    }
 
     /**
      * Short status of this site for the other nodes: versions, last backup, active bans, pending
@@ -777,12 +840,19 @@ class Tegatai_Hive {
         $queue = get_option('tegatai_hive_queue', []);
         $pq_hive = self::pq_own_keys() !== null;
         $pq_backup = class_exists('Tegatai_Backup') && Tegatai_Backup::pq_keys()['public'] !== '';
+        $bkp = self::bakkuappu_status();
 
         $warn = [];
         if (tegatai_secrets_file() === '') $warn[] = 'secrets_path';
         if (function_exists('tegatai_legacy_db_secrets') && tegatai_legacy_db_secrets()) $warn[] = 'legacy_secrets';
         if (($pq_hive || $pq_backup) && !Tegatai_PQ::selftest_ok()) $warn[] = 'pq_selftest';
-        if ($backup < time() - 8 * DAY_IN_SECONDS) $warn[] = 'no_recent_backup';
+        // A recent Bakkuappu database backup counts as well (sites that back up with Bakkuappu only)
+        $newest = max($backup, $bkp ? (int) $bkp['db'] : 0);
+        if ($newest < time() - 8 * DAY_IN_SECONDS) $warn[] = 'no_recent_backup';
+        if ($bkp && in_array($bkp['job'], ['error', 'aborted'], true)) $warn[] = 'bakkuappu_job';
+        // Result of the last web check of the vault (Server tab); no HTTP request from here
+        $vault_check = get_transient('tegatai_companion_check');
+        if ($bkp && is_array($vault_check) && ($vault_check['Bakkuappu'] ?? '') === 'open') $warn[] = 'bakkuappu_vault';
         if ($core_update) $warn[] = 'core_update';
         if ($plugin_updates) $warn[] = 'plugin_updates';
         if (is_array($integrity) && !empty($integrity['issues'])) $warn[] = 'plugin_integrity';
@@ -811,6 +881,7 @@ class Tegatai_Hive {
             // Current chain values at the recent daily log anchors: peers keep them and notice if
             // the log history is rewritten later (tamper-evident log)
             'log'            => class_exists('Tegatai_Log_Chain') ? Tegatai_Log_Chain::chain_at(Tegatai_Log_Chain::recent_anchor_ids(7)) : [],
+            'bakkuappu'      => $bkp,
             'warnings'       => $warn,
         ];
     }
@@ -837,6 +908,7 @@ class Tegatai_Hive {
             'pq_hive'        => !empty($p['pq_hive']),
             'pq_backup'      => !empty($p['pq_backup']),
             'fs'             => !empty($p['fs']),
+            'bakkuappu'      => self::clean_bakkuappu($p['bakkuappu'] ?? null),
             'warnings'       => $warn,
         ];
         $all = get_option('tegatai_hive_status', []);
@@ -900,8 +972,49 @@ class Tegatai_Hive {
             'plugin_integrity' => __('changed plugin files', 'tegatai-secure'),
             'debug_display'    => __('debug output visible', 'tegatai-secure'),
             'hive_queue'       => __('Hive messages undelivered for over 2 hours', 'tegatai-secure'),
+            'bakkuappu_job'    => __('last Bakkuappu job failed', 'tegatai-secure'),
+            'bakkuappu_vault'  => __('Bakkuappu vault reachable from the web', 'tegatai-secure'),
         ];
         return $labels[$code] ?? $code;
+    }
+
+    /** Short date for the overview table, the full date as tooltip (escaped HTML). */
+    private static function short_date($t) {
+        $t = (int) $t;
+        if (!$t) return '–';
+        /* translators: short date and time in the Hive network overview (PHP date format) */
+        $fmt = _x('m-d H:i', 'short date', 'tegatai-secure');
+        return '<span title="' . esc_attr(date_i18n('Y-m-d H:i', $t)) . '">' . esc_html(date_i18n($fmt, $t)) . '</span>';
+    }
+
+    /** Cell of the Bakkuappu column (escaped HTML). */
+    private static function render_bakkuappu_cell($b) {
+        if (!is_array($b) || ($b['v'] ?? '') === '') return '–';
+        // Line 1: version, key mode, number / size of the backups, schedule
+        $top = '<code>' . esc_html($b['v']) . '</code>';
+        if ($b['mode'] === 'pq') $top .= ' <span title="' . esc_attr__('post-quantum backup key', 'tegatai-secure') . '">⚛️</span>';
+        elseif ($b['mode'] === 'none') $top .= ' <span style="color:#b91c1c;">' . esc_html__('no key', 'tegatai-secure') . '</span>';
+        $meta = [];
+        if ($b['count']) $meta[] = '<span title="' . esc_attr(sprintf(/* translators: 1: number of backups, 2: total size */ __('%1$d files, %2$s', 'tegatai-secure'), (int) $b['count'], size_format((int) $b['size']))) . '">' . (int) $b['count'] . ' · ' . esc_html(size_format((int) $b['size'])) . '</span>';
+        $sched = ['off' => __('no schedule', 'tegatai-secure'), 'daily' => __('daily', 'tegatai-secure'), 'weekly' => __('weekly', 'tegatai-secure')];
+        if (isset($sched[$b['schedule']])) $meta[] = esc_html($sched[$b['schedule']]);
+        if ($meta) $top .= ' <span class="teg-muted">' . implode(' · ', $meta) . '</span>';
+        // Line 2: newest database and files backup (red when older than 8 days)
+        $old = time() - 8 * DAY_IN_SECONDS;
+        $parts = [];
+        foreach (['db' => __('DB', 'tegatai-secure'), 'files' => __('Files', 'tegatai-secure')] as $k => $label) {
+            $t = (int) $b[$k];
+            $parts[] = '<span' . ($t && $t < $old ? ' style="color:#b91c1c;"' : '') . '>' . esc_html($label) . ' ' . self::short_date($t) . '</span>';
+        }
+        $lines = [$top, implode(' <span class="teg-muted">·</span> ', $parts)];
+        if ($b['job'] === 'error' || $b['job'] === 'aborted') {
+            /* translators: %s: date and time */
+            $msg = $b['job'] === 'error' ? __('last job failed (%s)', 'tegatai-secure') : __('last job aborted (%s)', 'tegatai-secure');
+            $lines[] = '<strong style="color:#b91c1c;">' . sprintf(esc_html($msg), self::short_date($b['job_time'])) . '</strong>';
+        } elseif ($b['job'] === 'running') {
+            $lines[] = '<span style="color:#1d4ed8;">' . esc_html__('job running', 'tegatai-secure') . '</span>';
+        }
+        return implode('<br>', $lines);
     }
 
     /** Table of all nodes (this site first) for the Hive page. */
@@ -924,7 +1037,7 @@ class Tegatai_Hive {
 
         echo '<div class="teg-card" style="margin-top:20px;">';
         echo '<h3><span class="dashicons dashicons-chart-bar"></span> ' . esc_html__('Network Overview', 'tegatai-secure') . '</h3>';
-        echo '<p class="teg-switch-desc">' . esc_html__('Every node with a post-quantum key sends a short status to its v3 peers once an hour (signed and encrypted): versions, last backup, active bans, pending updates and warnings. No personal data, secrets or paths. Nodes need Tegatai 2.3.1 or newer.', 'tegatai-secure') . '</p>';
+        echo '<p class="teg-switch-desc">' . esc_html__('Every node with a post-quantum key sends a short status to its v3 peers once an hour (signed and encrypted): versions, last backup, active bans, pending updates and warnings. No personal data, secrets or paths. Nodes need Tegatai 2.3.1 or newer, the Bakkuappu column 2.3.3 or newer.', 'tegatai-secure') . '</p>';
         if (is_array($push) && !empty($push['time'])) {
             echo '<p class="teg-switch-desc">' . esc_html(sprintf(/* translators: %s: time span, e.g. "5 mins" */ __('Own status last sent %s ago.', 'tegatai-secure'), human_time_diff((int) $push['time']))) . '</p>';
         }
@@ -944,11 +1057,13 @@ class Tegatai_Hive {
             'pq'       => 'PQ',
             'fs'       => 'FS',
             'log'      => __('Log', 'tegatai-secure'),
+            'bakkuappu' => 'Bakkuappu',
             'warnings' => __('Warnings', 'tegatai-secure'),
         ];
-        echo '<div class="teg-table" style="overflow-x:auto;"><table class="widefat striped" id="teg-hive-overview" data-label-hide="' . esc_attr__('Hide', 'tegatai-secure') . '" data-label-show="' . esc_attr__('Show', 'tegatai-secure') . '" data-label-hidden="' . esc_attr__('hidden', 'tegatai-secure') . '"><thead><tr><th>' . esc_html__('Node', 'tegatai-secure') . '</th>';
+        echo '<div class="teg-table" style="overflow-x:auto;"><table class="widefat striped teg-hive-table" id="teg-hive-overview" data-label-hide="' . esc_attr__('Hide', 'tegatai-secure') . '" data-label-show="' . esc_attr__('Show', 'tegatai-secure') . '" data-label-hidden="' . esc_attr__('hidden', 'tegatai-secure') . '"><thead><tr><th>' . esc_html__('Node', 'tegatai-secure') . '</th>';
         foreach ($cols as $key => $label) {
-            echo '<th data-col="' . esc_attr($key) . '"><span class="teg-col-head">' . esc_html($label) . '<button type="button" class="teg-col-toggle" data-col="' . esc_attr($key) . '">' . esc_html__('Hide', 'tegatai-secure') . '</button></span></th>';
+            // Small eye icon instead of a text button keeps the header narrow; the label is in title / aria-label
+            echo '<th data-col="' . esc_attr($key) . '"><span class="teg-col-head">' . esc_html($label) . '<button type="button" class="teg-col-toggle" data-col="' . esc_attr($key) . '" title="' . esc_attr__('Hide', 'tegatai-secure') . '" aria-label="' . esc_attr(sprintf(/* translators: %s: column name */ __('Hide column %s', 'tegatai-secure'), $label)) . '"><span class="dashicons dashicons-visibility" aria-hidden="true"></span></button></span></th>';
         }
         echo '</tr></thead><tbody>';
         $own_head = class_exists('Tegatai_Log_Chain') ? Tegatai_Log_Chain::head() : null;
@@ -956,7 +1071,7 @@ class Tegatai_Hive {
             $d = $row['data'];
             $node = self::normalize_node((string) $row['url']);
             $host = wp_parse_url((string) $row['url'], PHP_URL_HOST);
-            echo '<tr><td><strong>' . esc_html($host ? $host : (string) $row['url']) . '</strong>' . (!empty($row['self']) ? ' <span style="color:#6b7280;">(' . esc_html__('this site', 'tegatai-secure') . ')</span>' : '') . '</td>';
+            echo '<tr><td class="teg-node"><strong>' . esc_html($host ? $host : (string) $row['url']) . '</strong>' . (!empty($row['self']) ? '<br><span class="teg-muted">' . esc_html__('this site', 'tegatai-secure') . '</span>' : '') . '</td>';
             if (!is_array($d)) {
                 foreach ($cols as $key => $label) {
                     echo '<td data-col="' . esc_attr($key) . '"' . ($key === 'report' ? ' style="color:#6b7280;"' : '') . '>' . ($key === 'report' ? esc_html__('no report yet', 'tegatai-secure') : '') . '</td>';
@@ -969,7 +1084,7 @@ class Tegatai_Hive {
             echo '<td data-col="report"' . ($stale ? ' style="color:#b45309; font-weight:bold;"' : '') . '>' . (!empty($row['self']) ? esc_html__('now', 'tegatai-secure') : esc_html(sprintf(/* translators: %s: time span */ __('%s ago', 'tegatai-secure'), human_time_diff((int) $row['received'])))) . '</td>';
             echo '<td data-col="tegatai"><code>' . esc_html($d['tegatai']) . '</code></td><td data-col="wp"><code>' . esc_html($d['wp']) . '</code></td><td data-col="php"><code>' . esc_html($d['php']) . '</code></td>';
             $b = (int) $d['backup'];
-            echo '<td data-col="backup"' . ($b < time() - 8 * DAY_IN_SECONDS ? ' style="color:#b91c1c;"' : '') . '>' . ($b ? esc_html(date_i18n('Y-m-d H:i', $b)) . ($d['backup_format'] !== '' ? ' <code>' . esc_html($d['backup_format']) . '</code>' : '') : '–') . '</td>';
+            echo '<td data-col="backup"' . ($b < time() - 8 * DAY_IN_SECONDS ? ' style="color:#b91c1c;"' : '') . '>' . ($b ? self::short_date($b) . ($d['backup_format'] !== '' ? ' <code>' . esc_html($d['backup_format']) . '</code>' : '') : '–') . '</td>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- short_date() escapes
             echo '<td data-col="bans">' . (int) $d['bans'] . '</td>';
             echo '<td data-col="pq">' . ($d['pq_hive'] ? '⚛️' : '–') . (!empty($d['pq_backup']) ? ' 💾' : '') . '</td>';
             // Forward secrecy: own daily key (this site) or a current daily key of that peer
@@ -986,7 +1101,8 @@ class Tegatai_Hive {
                 echo !empty($row['log_seen']) ? '<span style="color:#15803d;">✓ ' . count($row['log_seen']) . '</span>' : '–';
             }
             echo '</td>';
-            echo '<td data-col="warnings">';
+            echo '<td data-col="bakkuappu">' . self::render_bakkuappu_cell($d['bakkuappu'] ?? null) . '</td>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in render_bakkuappu_cell()
+            echo '<td data-col="warnings" class="teg-wrap">';
             if (!$d['warnings']) {
                 echo '<span style="color:#15803d;">✓</span>';
             } else {

@@ -3,7 +3,7 @@
  * Plugin Name: Tegatai Secure
  * Plugin URI: https://anime-mitsuketa.tokyo/
  * Description: Firewall, login protection with 2FA, anti-spam, scanners, server rules, encrypted database backups and IP ban sharing between your own sites.
- * Version: 2.3.2
+ * Version: 2.3.3
  * Author: Saguya
  * License: GPLv2 or later
  * Text Domain: tegatai-secure
@@ -185,7 +185,7 @@ function tegatai_install_db() {
 register_activation_hook( __FILE__, 'tegatai_install_db' );
 
 
-define( 'TEGATAI_VERSION', '2.3.2' );
+define( 'TEGATAI_VERSION', '2.3.3' );
 define( 'TEGATAI_FILE', __FILE__ );
 define( 'TEGATAI_PATH', plugin_dir_path( __FILE__ ) );
 define( 'TEGATAI_URL', plugin_dir_url( __FILE__ ) );
@@ -515,6 +515,7 @@ add_action( 'admin_post_tegatai_dir_recheck', function () {
     if ( ! current_user_can( 'manage_options' ) ) wp_die( esc_html__( 'Access Denied', 'tegatai-secure' ) );
     delete_transient( 'tegatai_dir_check' );
     delete_transient( 'tegatai_include_check' );
+    delete_transient( 'tegatai_companion_check' );
     wp_safe_redirect( wp_get_referer() ?: admin_url( 'admin.php?page=tegatai-Secure' ) );
     exit;
 } );
@@ -717,6 +718,23 @@ class Tegatai_Security_Core {
             && (Tegatai_Server::has_rules() || Tegatai_Server::detect_server() === 'nginx') && !get_transient('tegatai_rules_retry')) {
             $status = Tegatai_Server::force_update();
             if (empty($status['ok'])) set_transient('tegatai_rules_retry', 1, 10 * MINUTE_IN_SECONDS);
+        }
+
+        // Companion plugins (e.g. Bakkuappu) activated, deactivated or their folder moved: write
+        // the server rules again so the folder is denied by Apache / LiteSpeed and nginx as well.
+        if ($ready && !$upgrade && class_exists('Tegatai_Server')) {
+            $sig = Tegatai_Server::companion_signature();
+            if ($sig !== get_option('tegatai_companion_sig', '') && !get_transient('tegatai_rules_retry')) {
+                update_option('tegatai_companion_sig', $sig, false);
+                if (Tegatai_Server::has_rules() || Tegatai_Server::detect_server() === 'nginx') {
+                    $status = Tegatai_Server::force_update();
+                    if (empty($status['ok'])) set_transient('tegatai_rules_retry', 1, 10 * MINUTE_IN_SECONDS);
+                    if (class_exists('Tegatai_Logger')) {
+                        $names = wp_list_pluck(Tegatai_Server::companion_dirs(), 'name');
+                        Tegatai_Logger::log('INFO', 'Server rules updated for companion plugin folders: ' . ($names ? implode(', ', $names) : 'none'));
+                    }
+                }
+            }
         }
 
         if ($upgrade) {

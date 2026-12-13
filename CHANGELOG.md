@@ -1,7 +1,20 @@
+## [2.3.3] - Bakkuappu in the Hive network overview
+
+### Added
+
+* **Bakkuappu column:** `Tegatai_Hive::bakkuappu_status()` reads, when Bakkuappu is active, its version, the newest regular `db` and `files` backup (from the file names in the vault via `BackupFile::parse()`; `prerestore` and `upload` files are skipped), number and total size of the `.enc` files, the key mode (`KeyRing::mode()`: pq / sealed / symmetric, `none` without key), the schedule (`Settings::get()['schedule']`) and the status of the last job (`JobLog::latest()`). Sent as `bakkuappu` in the v3 status report, validated field by field on receipt (`clean_bakkuappu()`), shown in the new column (can be hidden like the others).
+* **Warnings:** `bakkuappu_job` (last job `error` or `aborted`) and `bakkuappu_vault` (the last web check of the vault in the Server tab found it reachable; no HTTP request from the status cron).
+
+### Changed
+
+* **Compact network overview:** the column toggles are small eye icons (`dashicons-visibility` / `dashicons-hidden`, label in `title` / `aria-label`), dates are short (`_x('m-d H:i', 'short date')`, German `d.m. H:i`; full date as tooltip), cells do not wrap except node and warnings (`.teg-wrap`), smaller padding and font; "this site" on its own line; the Bakkuappu cell has two lines.
+* `no_recent_backup` also counts the newest Bakkuappu database backup, so sites that back up with Bakkuappu only no longer show the warning.
+
 ## [2.3.2] - Recovery sheet, tamper-evident log, Hive forward secrecy, PQ TLS check
 
 ### Added
 
+* **Bakkuappu vault in the server rules:** `Tegatai_Server::companion_dirs()` detects the Bakkuappu backup plugin (`BAKKUAPPU_VERSION`) and its vault (`VaultManager::getVaultPath()`, else `BAKKUAPPU_VAULT_PATH`, else `uploads/bakkuappu`). If the folder lies inside the uploads, content or WordPress directory, a `RewriteRule … - [F,L]` (Apache / LiteSpeed) and a `location ^~ … { deny all; }` (nginx) are added. A changed detection (plugin activated, deactivated, vault moved) rewrites the rules once (`tegatai_companion_sig`). The Server tab requests `index.html` in the vault and shows whether the folder is closed (cached one hour, cleared when the rules are written or with "Check again").
 * **Post-quantum backup key without SSH:** admin-post action `tegatai_pq_keygen_download` (manage_options, nonce) returns a new `tegatai-backup-pq-key.php` as a download; nothing is stored. Refused while a post-quantum key exists. `Tegatai_Backup::pq_key_file_content()` builds the file for a seed/public key.
 * **Recovery sheet (Shamir 2 of 3):** new `includes/backup_recovery.php` with `Tegatai_Shamir` (GF(256), AES polynomial 0x11b, degree-1 polynomial per byte). Share text `TGS1-<key id>-<split id>-<x>-<base32 share in groups of 4>-<check>`; key id = first 8 hex of SHA-256 of the X-Wing public key, split id random per sheet, check = first 4 hex of SHA-256 of the text before it; look-alike characters (0/O, 1/I/L, 8/B) are forgiven per field. Admin-post `tegatai_recovery_sheet` (Sudo PIN, logged) prints a standalone page with the three shares as text and QR code; `tegatai_recovery_restore` and `wp tegatai backup-key-restore` combine two shares, check the key id and return the key file; `wp tegatai backup-key-shares` prints shares.
 * **Tamper-evident log:** new `includes/log_chain.php`, column `chain char(64)` in `tegatai_logs` (DB version 1.2). Each entry is sealed after the request under `GET_LOCK` (chain = SHA-256 of the previous chain value and id, time, type, IP, message, user agent), so parallel requests cannot fork the chain. Daily anchor (`tegatai_log_anchors`, last 60) in the daily maintenance; optional by e-mail to the admin address and/or the alert webhook (`tegatai_log_anchor_opts`). "Verify log chain" (Logs tab) and `wp tegatai log-verify` recompute the chain from the oldest remaining entry and compare the anchors. "Clear Logs" archives the anchors and starts the new chain with an AUDIT entry naming the previous head.

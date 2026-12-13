@@ -512,6 +512,31 @@ class Tegatai_Admin {
             }
         }
         echo '</div>';
+        $this->render_companion_dirs($is_apache);
+    }
+
+    // Folders of companion plugins (e.g. the Bakkuappu backup vault) that the rules deny as well.
+    private function render_companion_dirs($is_apache) {
+        $dirs = Tegatai_Server::companion_dirs();
+        if (!$dirs) return;
+        $check = Tegatai_Server::companion_web_check();
+        foreach ($dirs as $c) {
+            $state = $check[$c['name']] ?? 'unknown';
+            $bg = $state === 'open' ? '#fee2e2;color:#b91c1c;border:1px solid #fecaca' : ($state === 'closed' ? '#dcfce7;color:#15803d;border:1px solid #bbf7d0' : '#f3f4f6;color:#374151;border:1px solid #e5e7eb');
+            echo '<div style="margin-top:8px; padding:10px 12px; border-radius:6px; font-size:12px; line-height:1.6; background:' . esc_attr($bg) . ';">';
+            /* translators: 1: plugin name, 2: folder path */
+            echo esc_html(sprintf(__('%1$s detected: its folder %2$s lies inside the web root and is denied by the server rules as well.', 'tegatai-secure'), $c['name'], $c['path'])) . '<br>';
+            if ($state === 'closed') {
+                echo '<strong>' . esc_html__('Checked: not reachable from the web.', 'tegatai-secure') . '</strong>';
+            } elseif ($state === 'open') {
+                echo '<strong>' . esc_html($is_apache
+                    ? __('Still reachable from the web: the .htaccess rules are not active (mod_rewrite or AllowOverride).', 'tegatai-secure')
+                    : __('Still reachable from the web: reload nginx (after nginx -t) so it reads the updated rules file.', 'tegatai-secure')) . '</strong>';
+            } else {
+                echo esc_html__('Whether the folder is reachable from the web could not be checked.', 'tegatai-secure');
+            }
+            echo '</div>';
+        }
     }
 
     // nginx: whether the running nginx uses the rules file (include check over HTTP).

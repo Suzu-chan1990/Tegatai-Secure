@@ -90,7 +90,18 @@
 
 /* Hive network overview: column toggle and masked values */
 #teg-hive-overview .teg-col-head { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
-#teg-hive-overview .teg-col-toggle { font-size: 11px; line-height: 1.6; padding: 0 7px; border: 1px solid #cbd5e1; border-radius: 10px; background: #f8fafc; color: #334155; cursor: pointer; font-weight: 500; }
-#teg-hive-overview .teg-col-toggle:hover { background: #e2e8f0; }
+#teg-hive-overview .teg-col-head { gap: 3px; }
+#teg-hive-overview .teg-col-toggle { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0; border: 1px solid transparent; border-radius: 4px; background: transparent; color: #94a3b8; cursor: pointer; }
+#teg-hive-overview .teg-col-toggle .dashicons { font-size: 15px; width: 15px; height: 15px; }
+#teg-hive-overview .teg-col-toggle:focus-visible { outline: 2px solid #2271b1; outline-offset: 1px; }
+#teg-hive-overview .teg-col-toggle:hover { background: #e2e8f0; color: #334155; }
 #teg-hive-overview .teg-col-toggle.is-hidden { background: #fee2e2; border-color: #fca5a5; color: #b91c1c; }
 #teg-hive-overview .teg-col-masked { color: #b91c1c; font-weight: 600; font-size: 12px; }
+
+/* Hive network overview: compact rows, no wrapping except the node and the warnings */
+#teg-hive-overview th, #teg-hive-overview td { padding: 7px 8px; font-size: 12.5px; line-height: 1.45; white-space: nowrap; vertical-align: top; }
+#teg-hive-overview th { font-size: 12px; font-weight: 600; }
+#teg-hive-overview th:first-child, #teg-hive-overview td:first-child { padding-left: 12px; }
+#teg-hive-overview td code { font-size: 11.5px; padding: 1px 4px; }
+#teg-hive-overview td.teg-wrap { white-space: normal; min-width: 150px; }
+#teg-hive-overview .teg-muted { color: #6b7280; font-size: 11.5px; }

@@ -169,7 +169,15 @@
                 });
                 table.querySelectorAll('button.teg-col-toggle').forEach(function (btn) {
                     var on = hidden.indexOf(btn.getAttribute('data-col')) > -1;
-                    btn.textContent = on ? L.show : L.hide;
+                    // Eye icon: open = visible, crossed out = hidden; the label goes to title / aria-label
+                    var icon = btn.querySelector('.dashicons');
+                    if (icon) {
+                        icon.classList.toggle('dashicons-visibility', !on);
+                        icon.classList.toggle('dashicons-hidden', on);
+                    } else {
+                        btn.textContent = on ? L.show : L.hide;
+                    }
+                    btn.title = on ? L.show : L.hide;
                     btn.classList.toggle('is-hidden', on);
                 });
             };

@@ -4,7 +4,7 @@ Tags: security, firewall, malware scanner, hardening, 2fa
 Requires at least: 7.2
 Tested up to: 7.3
 Requires PHP: 8.4
-Stable tag: 2.3.2
+Stable tag: 2.3.3
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -80,6 +80,7 @@ Rules that the web server can enforce are written to `tegatai-nginx.conf` (nginx
 * Bad bot filter on server level
 * Hotlink protection for images, with a whitelist of allowed domains
 * Own lists of protected folders and blocked files
+* Detects the Bakkuappu backup plugin and denies its vault folder as well, when it lies inside the web root
 
 **HTTP headers**
 
@@ -478,12 +479,17 @@ GeoIP lookups are local. The plugin only contacts these services when the matchi
 
 == Changelog ==
 
+= 2.3.3 =
+* The Hive network overview: new column Bakkuappu. Nodes with the Bakkuappu backup plugin report its version, the newest database and files backup, number and size of the backups, key mode, schedule and the result of the last job (no paths, no secrets). New warnings "last Bakkuappu job failed" and "Bakkuappu vault reachable from the web". A recent Bakkuappu database backup also counts for "no backup for 8 days".
+* The Hive network overview is more compact: small eye icons instead of "Hide" buttons, short dates (full date as tooltip), tighter rows without line breaks, Bakkuappu details on two lines.
+
 = 2.3.2 =
 * Backups: create the post-quantum key file without SSH (download in the Backups tab), recovery sheet with three shares of which any two restore the key (Shamir 2 of 3, QR codes, check digits), restore from two shares in the admin or with wp tegatai backup-key-restore. New: wp tegatai backup-key-shares.
 * Tamper-evident log: entries are chained with SHA-256; daily anchor (optional by e-mail or webhook, and to post-quantum Hive peers, which notice a rewritten history); "Verify log chain" in the Logs tab and wp tegatai log-verify.
 * The Hive forward secrecy: daily X-Wing keys per node, announced over v3 and deleted after two days.
 * Network overview: the values of single columns can be hidden and shown again (Hide / Show, remembered per browser); new columns FS and Log.
 * Site Health: check whether the web server offers post-quantum TLS (X25519MLKEM768).
+* Server rules: when the Bakkuappu backup plugin is active, its vault folder (BAKKUAPPU_VAULT_PATH or uploads/bakkuappu) is detected and denied in the .htaccess block and the nginx file as well, as long as it lies inside the web root. The Server tab checks over HTTP whether the folder is closed.
 
 = 2.3.1 =
 * Plugin integrity (Core tab and wp tegatai plugin-integrity): compares the files of the installed plugins with the official checksums of WordPress.org and lists modified, missing and extra files. Read only; plugins not hosted on WordPress.org are shown as not checkable.
@@ -584,6 +590,9 @@ GeoIP lookups are local. The plugin only contacts these services when the matchi
 Older versions: see the [full changelog](https://github.com/Suzu-chan1990/Tegatai-Secure).
 
 == Upgrade Notice ==
+
+= 2.3.3 =
+Bakkuappu column in the Hive network overview. Update all Hive sites so their reports include it.
 
 = 2.3.2 =
 Recovery sheet for the post-quantum backup key, tamper-evident log, forward secrecy for The Hive and a post-quantum TLS check in Site Health. The log table gets a new column on the first admin request.
