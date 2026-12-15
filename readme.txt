@@ -383,6 +383,8 @@ wp tegatai log-verify                # verify the chain of the event log
 Run them as the PHP-FPM user of the site.
 
 == Frequently Asked Questions ==
+= Where do I report security bugs found in this plugin? =
+Please report security bugs found in the source code of the Tegatai Secure plugin through the [Patchstack Vulnerability Disclosure Program](https://patchstack.com/database/vdp/8a145cf4-b755-415b-8369-f7131a59554f). The Patchstack team will assist you with verification, CVE assignment, and notify the developers of this plugin.
 
 = Do I have to change my web server configuration? =
 
