@@ -394,79 +394,9 @@ class Tegatai_Scanner {
         $state['bad_files'][] = ['file' => $rel, 'issue' => $issue];
     }
 
-    // Operators accepted by version_compare(); anything else would throw a ValueError on PHP 8.
-    private static $version_ops = ['<', 'lt', '<=', 'le', '>', 'gt', '>=', 'ge', '==', '=', 'eq', '!=', '<>', 'ne'];
-
-    /**
-     * Defensive parsing of a wpvulnerability.net entry. Only reports true when the affected range
-     * can be determined; unknown formats are treated as "not vulnerable" instead of flagging every
-     * plugin that ever had an advisory.
-     */
-    private function version_is_affected($installed, $vuln) {
-        if (!is_array($vuln)) return false;
-        $op = $vuln['operator'] ?? null;
-
-        // Range object: {min_version, min_operator, max_version, max_operator, unfixed}
-        if (is_array($op)) {
-            $has_bound = false;
-            foreach (['min', 'max'] as $side) {
-                $ver = $op[$side . '_version'] ?? null;
-                $cmp = $op[$side . '_operator'] ?? null;
-                if ($ver === null || $ver === '') continue;
-                if (!is_string($cmp) || !in_array($cmp, self::$version_ops, true)) return false;
-                if (!version_compare($installed, (string)$ver, $cmp)) return false;
-                $has_bound = true;
-            }
-            if ($has_bound) return true;
-            // No version bounds at all: only an explicit "unfixed" marker counts
-            return !empty($op['unfixed']) && (string)$op['unfixed'] === '1';
-        }
-
-        // Flat format: operator + version
-        if (is_string($op) && isset($vuln['version']) && is_scalar($vuln['version'])) {
-            if (!in_array($op, self::$version_ops, true)) return false;
-            return version_compare($installed, (string)$vuln['version'], $op);
-        }
-
-        if (!empty($vuln['fixed_in']) && is_scalar($vuln['fixed_in'])) {
-            return version_compare($installed, (string)$vuln['fixed_in'], '<');
-        }
-
-        return false;
-    }
-
+    // Daily vulnerability check (opt-in), see includes/vuln_check.php
     public function check_cve_vulnerabilities() {
-        // Opt-in only: plugin slugs are sent to wpvulnerability.net, so nothing happens until the administrator enables it.
-        $ops = tegatai_get_setting('tegatai_options', []);
-        if (!is_array($ops) || empty($ops['enable_vuln_check'])) return;
-        if (!function_exists('get_plugins')) require_once ABSPATH . 'wp-admin/includes/plugin.php';
-        $plugins = get_plugins();
-        $time_start = microtime(true);
-        foreach ($plugins as $file => $data) {
-            // Overall budget so the daily cron run cannot be stalled by a slow API
-            if ((microtime(true) - $time_start) > 60) break;
-
-            $slug = dirname($file);
-            if ($slug === '.' || strpos($slug, 'tegatai') !== false) continue;
-
-            $installed_version = $data['Version'] ?? '0.0.0';
-            if ($installed_version === '') continue;
-
-            // Sichere Abfrage der WP Vulnerability API
-            $response = wp_remote_get('https://www.wpvulnerability.net/plugin/' . rawurlencode($slug) . '/', ['timeout' => 5, 'sslverify' => true]);
-            if (!is_wp_error($response) && wp_remote_retrieve_response_code($response) === 200) {
-                $body = json_decode(wp_remote_retrieve_body($response), true);
-                if (!empty($body['data']['vulnerability']) && is_array($body['data']['vulnerability'])) {
-                    foreach ($body['data']['vulnerability'] as $vuln) {
-                        if ($this->version_is_affected($installed_version, $vuln)) {
-                            $vuln_title = sanitize_text_field($vuln['name'] ?? ($vuln['title'] ?? 'Unbekannte Lücke'));
-                            if (class_exists('Tegatai_Logger')) Tegatai_Logger::log('SEC-WARN', "CVE in Plugin '{$slug}' (Installiert: v{$installed_version}): " . $vuln_title);
-                            break; // Nur einen Alarm pro anfälligem Plugin triggern
-                        }
-                    }
-                }
-            }
-        }
+        if (class_exists('Tegatai_Vuln_Check')) Tegatai_Vuln_Check::cron();
     }
 
     /**

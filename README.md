@@ -10,7 +10,7 @@ Security plugin for WordPress. It combines a firewall, login protection, anti-sp
 
 Rules that the web server can enforce are written to `tegatai-nginx.conf` (nginx) or `.htaccess` (Apache, LiteSpeed), so those requests are blocked before PHP starts. Everything else runs inside WordPress. Every module can be switched on and off on its own.
 
-Current version: `2.3.3` – see [CHANGELOG.md](CHANGELOG.md).
+Current version: `2.3.4` – see [CHANGELOG.md](CHANGELOG.md).
 
 ---
 
@@ -113,6 +113,13 @@ Taken on an empty demo site with sample data. All IP addresses are documentation
 * List of disposable email domains for comments and registration
 * Cloudflare Turnstile or Google reCAPTCHA v2 / v3 (adjustable minimum score) for comments and login
 
+### Threat intelligence
+
+* Public block lists (opt-in, Firewall tab), downloaded twice a day and checked locally with a binary search; visitor IPs never leave the server
+* Spamhaus DROP (IPv4 + IPv6) always blocks; blocklist.de attackers of the last 48 hours and Tor exit nodes: off, login / XML-RPC / comments only, or the whole site
+* Fail open: a failed download keeps the previous list, a list older than 7 days blocks nothing; private networks, logged-in admins, whitelisted IPs and the Hive allowlist are never blocked
+* `wp tegatai feeds-update`, `wp tegatai feeds-check <ip>`
+
 ### GeoIP
 
 * Block or allow a list of countries, for the whole site or only for the login and XML-RPC
@@ -131,6 +138,7 @@ Taken on an empty demo site with sample data. All IP addresses are documentation
 * Hotlink protection for images, with a whitelist of allowed domains
 * Own lists of protected folders and blocked files
 * Detects the Bakkuappu backup plugin and denies its vault folder as well, when it lies inside the web root
+* Works together with Bakkuappu 2.0.8+: pauses its own scheduled backups while Bakkuappu backs up reliably (and resumes by itself), asks Bakkuappu for a database snapshot on security incidents
 
 ### HTTP headers
 
@@ -174,7 +182,7 @@ The enabled headers are sent by PHP and written into the server rules (nginx fil
 * Permission check for `wp-config.php`, `.htaccess` and `index.php`
 * Quarantine: found files are moved out of reach (by hand or automatically) and can be downloaded or deleted
 * Folder exclusions for the scans
-* Daily check of the installed plugins against WPVulnerability (optional, off by default)
+* Daily check of WordPress, the installed plugins and themes against WPVulnerability (optional, off by default; only plugins and themes hosted on WordPress.org are sent, private ones never); findings with severity, CVE and fix version on the Scanner tab, `wp tegatai vuln-check`
 
 ### IP Prison
 
@@ -518,8 +526,11 @@ GeoIP lookups are local. Tegatai only contacts these services when the matching 
 | Cloudflare Turnstile | anti-spam / login (optional) | Turnstile token |
 | Google reCAPTCHA | anti-spam / login (optional, instead of Turnstile) | reCAPTCHA token |
 | `api.wordpress.org` | core file check | WordPress version and locale |
-| `downloads.wordpress.org` | plugin check (only when started) | slug and version of each plugin |
-| `wpvulnerability.net` | daily vulnerability check of installed plugins (optional, off by default) | plugin slugs |
+| `downloads.wordpress.org` | plugin check (only when started) | slug and version of each plugin hosted on WordPress.org (private ones are never sent) |
+| `wpvulnerability.net` | daily vulnerability check of core, plugins and themes (optional, off by default) | slugs of plugins and themes hosted on WordPress.org, WordPress version (private ones are never sent) |
+| `www.spamhaus.org` | DROP block lists (twice a day, only while the block lists are on) | none (plain download) |
+| `lists.blocklist.de` | attacker lists (twice a day, only while the block lists are on and the list is not off) | none (plain download) |
+| `check.torproject.org` | Tor exit node list (twice a day, only while the block lists are on and the list is not off) | none (plain download) |
 | your webhook URL | Discord / Slack notifications (optional) | event text, IP, user agent |
 | e-mail / your webhook URL | daily log anchor (optional, off by default) | site, date, entry number, chain value |
 | your own sites | The Hive (optional) | signed and encrypted ban messages; hourly status report to post-quantum peers |

@@ -179,7 +179,8 @@ class Tegatai_Backup_Recovery {
     }
 
     /** The Sudo PIN is required wherever an existing secret would be shown. */
-    private static function require_pin() {
+    private static function require_pin($action) {
+        check_admin_referer($action); // also checked by guard(); repeated where the form field is read
         if (!defined('TEGATAI_SUDO_PIN') || !is_string(TEGATAI_SUDO_PIN) || TEGATAI_SUDO_PIN === '') {
             wp_die(esc_html__('Set a Sudo PIN in the secrets file first (Secrets tab). The recovery sheet shows the backup key and is only available with the PIN.', 'tegatai-secure'), '', ['response' => 403, 'back_link' => true]);
         }
@@ -213,7 +214,7 @@ class Tegatai_Backup_Recovery {
     /** Printable recovery sheet with three shares of the installed seed (Sudo PIN). */
     public function recovery_sheet() {
         self::guard('tegatai_recovery_sheet');
-        self::require_pin();
+        self::require_pin('tegatai_recovery_sheet');
         $keys = Tegatai_Backup::pq_keys();
         if ($keys['seed'] === '') {
             wp_die(esc_html__('The post-quantum backup key with xwing_seed is not on this server, so no recovery sheet can be made here.', 'tegatai-secure'), '', ['back_link' => true]);
@@ -244,6 +245,7 @@ class Tegatai_Backup_Recovery {
     /** Key file from two shares, as a download. */
     public function restore_download() {
         self::guard('tegatai_recovery_restore');
+        check_admin_referer('tegatai_recovery_restore'); // also checked by guard(); repeated where the form fields are read
         $s1 = isset($_POST['share1']) ? sanitize_text_field(wp_unslash($_POST['share1'])) : '';
         $s2 = isset($_POST['share2']) ? sanitize_text_field(wp_unslash($_POST['share2'])) : '';
         $r = Tegatai_Shamir::restore($s1, $s2);

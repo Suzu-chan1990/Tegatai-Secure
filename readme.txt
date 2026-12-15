@@ -4,7 +4,7 @@ Tags: security, firewall, malware scanner, hardening, 2fa
 Requires at least: 7.2
 Tested up to: 7.3
 Requires PHP: 8.4
-Stable tag: 2.3.3
+Stable tag: 2.3.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -63,6 +63,12 @@ Rules that the web server can enforce are written to `tegatai-nginx.conf` (nginx
 * List of disposable email domains for comments and registration
 * Cloudflare Turnstile or Google reCAPTCHA v2 / v3 (adjustable minimum score) for comments and login
 
+**Threat intelligence** (opt-in)
+
+* Public block lists downloaded twice a day and checked locally: Spamhaus DROP (always blocks), attackers of the last 48 hours from blocklist.de and Tor exit nodes (each off, login / XML-RPC / comments only, or the whole site)
+* Visitor IPs are not sent anywhere; an outdated list (7 days) blocks nothing; logged-in admins, whitelisted IPs, the Hive allowlist and private networks are never blocked
+* Known vulnerabilities of WordPress, the installed plugins and themes (WPVulnerability), shown on the Scanner tab and reported to the Hive peers
+
 **GeoIP**
 
 * Block or allow a list of countries, for the whole site or only for the login and XML-RPC
@@ -81,6 +87,7 @@ Rules that the web server can enforce are written to `tegatai-nginx.conf` (nginx
 * Hotlink protection for images, with a whitelist of allowed domains
 * Own lists of protected folders and blocked files
 * Detects the Bakkuappu backup plugin and denies its vault folder as well, when it lies inside the web root
+* Works together with Bakkuappu 2.0.8+: pauses its own scheduled backups while Bakkuappu backs up reliably (and resumes by itself), asks Bakkuappu for a database snapshot on security incidents
 
 **HTTP headers**
 
@@ -457,8 +464,11 @@ GeoIP lookups are local. The plugin only contacts these services when the matchi
 * **Cloudflare Turnstile** (`challenges.cloudflare.com`): only when Turnstile is switched on for anti-spam or login. The visitor's browser loads the Turnstile script from Cloudflare; the server sends the Turnstile token and the secret key to Cloudflare for verification. [Terms](https://www.cloudflare.com/website-terms/), [privacy policy](https://www.cloudflare.com/privacypolicy/).
 * **Google reCAPTCHA** (`www.google.com/recaptcha`): only when reCAPTCHA is switched on for anti-spam or login (it switches Turnstile off). The visitor's browser loads the reCAPTCHA script from Google; the server sends the reCAPTCHA token and the secret key to Google for verification. [Terms](https://policies.google.com/terms), [privacy policy](https://policies.google.com/privacy).
 * **WordPress.org** (`api.wordpress.org`): core file check against the official checksums. Sent: WordPress version and locale. [Privacy policy](https://wordpress.org/about/privacy/).
-* **WordPress.org** (`downloads.wordpress.org`): plugin check against the official checksums, only when you start it (Core tab or WP-CLI). Sent: slug and version of each installed plugin. [Privacy policy](https://wordpress.org/about/privacy/).
-* **WPVulnerability** (`www.wpvulnerability.net`): optional daily vulnerability check of the installed plugins, **off by default** (Scanner tab). Only after you enable it: the plugin slugs are sent once a day. [Privacy policy](https://www.wpvulnerability.com/privacy/).
+* **WordPress.org** (`downloads.wordpress.org`): plugin check against the official checksums, only when you start it (Core tab or WP-CLI). Sent: slug and version of each installed plugin that is hosted on WordPress.org; private plugins (unknown to WordPress.org or with their own "Update URI") are never sent. [Privacy policy](https://wordpress.org/about/privacy/).
+* **WPVulnerability** (`www.wpvulnerability.net`): optional daily vulnerability check of WordPress and the installed plugins and themes, **off by default** (Scanner tab). Only after you enable it: the slugs of the plugins and themes hosted on WordPress.org and the WordPress version are sent once a day. Plugins and themes that WordPress.org does not know (or that have their own "Update URI") are never sent. [Privacy policy](https://www.wpvulnerability.com/privacy/).
+* **Spamhaus** (`www.spamhaus.org`): download of the DROP lists twice a day, only while "Use public block lists" is on (Firewall tab). No data is sent (plain download). [DROP terms](https://www.spamhaus.org/drop/terms/), [privacy notice](https://www.spamhaus.org/privacy-notice/).
+* **blocklist.de** (`lists.blocklist.de`): download of the login brute force and Apache attacker lists twice a day, only while the block lists are on and this list is not set to "Off". No data is sent (plain download). [Website](https://www.blocklist.de/en/index.html).
+* **Tor Project** (`check.torproject.org`): download of the list of Tor exit nodes twice a day, only while the block lists are on and this list is not set to "Off" (off by default). No data is sent (plain download). [Website](https://www.torproject.org/).
 * **Your webhook URL** (Discord or Slack, optional): event text, IP address and user agent of the logged event are sent to the URL you enter. [Discord terms](https://discord.com/terms), [Discord privacy policy](https://discord.com/privacy), [Slack terms](https://slack.com/terms-of-service), [Slack privacy policy](https://slack.com/privacy-policy).
 * **Daily log anchor** (optional, off by default): sent by e-mail to the admin address and/or to your webhook URL. Contains the site, date, log entry number and chain value.
 * **Your own sites** (The Hive): signed and encrypted ban messages are sent to the sites in your peer list; post-quantum peers also get the hourly status report of the network overview (can be switched off).
@@ -478,6 +488,15 @@ GeoIP lookups are local. The plugin only contacts these services when the matchi
 11. IP Prison
 
 == Changelog ==
+
+= 2.3.4 =
+* Threat intelligence (opt-in, Firewall tab): public block lists downloaded twice a day and checked locally with a binary search, visitor IPs never leave the server. Spamhaus DROP (IPv4 + IPv6) always blocks; blocklist.de attackers of the last 48 hours (default: login, XML-RPC and comments) and Tor exit nodes (default: off) can be set per list. Private networks and entries wider than /8 (IPv4) or /16 (IPv6) are never taken over; a list older than 7 days blocks nothing; a failed download keeps the previous list. Logged-in admins, whitelisted IPs and the Hive allowlist pass. WP-CLI: `wp tegatai feeds-update`, `wp tegatai feeds-check <ip>`.
+* Vulnerability check (WPVulnerability) extended: only plugins and themes hosted on WordPress.org are looked up (taken from the WordPress update check; private ones and those with their own "Update URI" are never sent and listed as not checked), WordPress core and themes are checked as well, results are stored and listed on the Scanner tab (severity, CVE, fix version), new findings go to the log and the timeline, a "Check now" button and `wp tegatai vuln-check`. Answers are cached for 12 hours. The Hive status reports the warning "known vulnerabilities in installed software".
+* Bakkuappu (2.0.8 or newer) working together, through its public interface only: while Bakkuappu backs up reliably (key, schedule, last job not failed, a backup younger than 8 days), scheduled Tegatai backups pause and resume by themselves as soon as that is no longer true (switch "Keep scheduled Tegatai backups"). On a security incident (file quarantined, log chain broken) Tegatai asks Bakkuappu for a database snapshot, at most one every 6 hours. "Back up database now" in the Backup tab; failed Bakkuappu jobs and restores appear in the Tegatai log and timeline; the security score counts reliable Bakkuappu backups.
+* Scanner tab redesigned: status, actions, settings and exclusions side by side, the findings of the last scan as a full-width table (scrollable), the vulnerability overview grouped into "Checked", "Sent, no answer" and "Not sent". WordPress development versions (e.g. 7.3-alpha) are looked up by their release number; an unknown version counts as "no entries" instead of an error.
+* Plugin file check (Core tab): like the vulnerability check, only plugins hosted on WordPress.org are sent to downloads.wordpress.org; private plugins are listed as "not on WordPress.org" and never sent.
+* Vulnerability check: an overview on the Scanner tab and in `wp tegatai vuln-check` lists every component with what was sent for it, which lookups got no answer (with the reason) and which stayed private.
+* Plugin Check: the plugin file check no longer calls set_time_limit(); in a web request it stops shortly before the PHP time limit and marks the rest as "not checked" (checksums already fetched are cached). Nonce checks of the recovery forms are now in the functions that read the form fields.
 
 = 2.3.3 =
 * The Hive network overview: new column Bakkuappu. Nodes with the Bakkuappu backup plugin report its version, the newest database and files backup, number and size of the backups, key mode, schedule and the result of the last job (no paths, no secrets). New warnings "last Bakkuappu job failed" and "Bakkuappu vault reachable from the web". A recent Bakkuappu database backup also counts for "no backup for 8 days".
@@ -590,6 +609,9 @@ GeoIP lookups are local. The plugin only contacts these services when the matchi
 Older versions: see the [full changelog](https://github.com/Suzu-chan1990/Tegatai-Secure).
 
 == Upgrade Notice ==
+
+= 2.3.4 =
+New: public block lists (opt-in, Firewall tab) and an extended vulnerability check for core, plugins and themes (Scanner tab).
 
 = 2.3.3 =
 Bakkuappu column in the Hive network overview. Update all Hive sites so their reports include it.

@@ -66,10 +66,13 @@ class Tegatai_Admin {
         'enable_honeypot' => 'bool', 'enable_bot_timer' => 'bool', 'spam_max_links' => 'int', 'spam_block_trashmail' => 'bool', 'spam_check_referrer' => 'bool',
         // Backups
         'enable_auto_backup' => 'bool', 'backup_frequency' => ['daily', 'weekly'], 'backup_retention_limit' => 'int',
+        'bakkuappu_keep_tegatai_backups' => 'bool', 'bakkuappu_incident_backups' => 'bool',
         // Extras
         'disable_rest_api' => 'bool', 'enable_copy_protection' => 'bool', 'enable_rightclick_disable' => 'bool',
         // GeoIP
         'geoip_mode' => ['disabled', 'blacklist', 'whitelist'], 'geoip_list' => 'textarea', 'geoip_login_only' => 'bool',
+        // Threat feeds
+        'threat_feeds_enabled' => 'bool', 'threat_feed_attackers' => ['off', 'login', 'all'], 'threat_feed_tor' => ['off', 'login', 'all'],
         // Notifications
         'enable_email_alerts' => 'bool', 'alert_email' => 'email',
         // Scanners
@@ -198,6 +201,207 @@ class Tegatai_Admin {
     }
 
     // AbuseIPDB reporting: switch, key state and send status (Firewall tab).
+    // Scanner tab: status and actions, settings and exclusions side by side, findings full width.
+    private function render_scanner_tab() {
+        $status = get_option('tegatai_scan_status');
+        $status = is_array($status) ? $status : [];
+        $is_running = !empty($status['running']);
+        $bad = (!empty($status['bad_files']) && is_array($status['bad_files'])) ? $status['bad_files'] : [];
+
+        echo '<div class="teg-grid teg-scan-top">';
+
+        // Card 1: status and actions
+        echo '<div class="teg-card"><h3>' . esc_html__('Malware & Integrity Scanner', 'tegatai-secure') . '</h3>';
+        if (isset($status['last_scan'])) {
+            echo '<div class="teg-stat-row">';
+            echo '<div class="teg-stat-box"><span class="teg-stat-num" style="font-size:15px; padding:5px 0;">' . esc_html((string) $status['last_scan']) . '</span><span class="teg-stat-label">' . esc_html__('Last scan', 'tegatai-secure') . '</span></div>';
+            echo '<div class="teg-stat-box"><span class="teg-stat-num" style="color:var(--teg-primary);">' . esc_html(number_format_i18n((int) ($status['files_checked'] ?? 0))) . '</span><span class="teg-stat-label">' . esc_html__('Files checked', 'tegatai-secure') . '</span></div>';
+            echo '<div class="teg-stat-box"><span class="teg-stat-num" style="color:' . ($bad ? 'var(--teg-danger)' : '#15803d') . ';">' . count($bad) . '</span><span class="teg-stat-label">' . esc_html__('Findings', 'tegatai-secure') . '</span></div>';
+            echo '</div>';
+        } else {
+            echo '<p class="teg-switch-desc" style="display:block; margin:0 0 12px;">' . esc_html__('No scan has run yet.', 'tegatai-secure') . '</p>';
+        }
+        echo '<div class="teg-scan-actions">';
+        if ($is_running) {
+            echo '<div style="flex-basis:100%; padding:10px 12px; background:#e0f2fe; border:1px solid #bae6fd; color:#0369a1; border-radius:6px;">' . esc_html__('Scan running...', 'tegatai-secure') . '</div>';
+            $scan_token = isset($status['scan_token']) ? (string) $status['scan_token'] : '';
+            $is_stale = empty($status['start_time']) || (time() - intval($status['start_time'])) > HOUR_IN_SECONDS;
+            if ($scan_token !== '' && !$is_stale) {
+                echo '<div data-tegatai-continue="' . esc_url(add_query_arg(['action' => 'tegatai_scan_process', 'scan_token' => rawurlencode($scan_token)], admin_url('admin-post.php'))) . '"></div>';
+            }
+            echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '"><input type="hidden" name="action" value="tegatai_scan_reset">' . wp_kses(wp_nonce_field('tegatai_scan_reset_nonce', '_wpnonce', true, false), TEGATAI_KSES_INPUT) . '<input type="submit" class="button button-secondary" value="' . esc_attr__('Abort / reset scan', 'tegatai-secure') . '" data-tegatai-confirm="' . esc_attr__('Abort the running scan and reset its state?', 'tegatai-secure') . '"></form>';
+        } else {
+            echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '"><input type="hidden" name="action" value="tegatai_scan_start">' . wp_kses(wp_nonce_field('tegatai_scan_nonce', '_wpnonce', true, false), TEGATAI_KSES_INPUT) . '<input type="submit" class="button button-primary" value="' . esc_attr__('Start New Scan', 'tegatai-secure') . '"></form>';
+            echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '"><input type="hidden" name="action" value="tegatai_scan_snapshot">' . wp_kses(wp_nonce_field('tegatai_scan_nonce', '_wpnonce', true, false), TEGATAI_KSES_INPUT) . '<input type="submit" class="button button-secondary" value="📸 ' . esc_attr__('Create File Snapshot', 'tegatai-secure') . '" data-tegatai-confirm="' . esc_attr__('Save current state as a safe baseline?', 'tegatai-secure') . '"></form>';
+        }
+        echo '</div></div>';
+
+        // Card 2: settings
+        echo '<div class="teg-card"><h3>' . esc_html__('Settings', 'tegatai-secure') . '</h3>';
+        $this->render_toggle('enable_auto_quarantine', esc_html__('Auto-Quarantine (IPS)', 'tegatai-secure'), esc_html__('Automatically moves detected malware to a safe location.', 'tegatai-secure'));
+        // External service: off by default, only runs after the administrator opts in
+        $this->render_toggle('enable_vuln_check', esc_html__('Daily vulnerability check (WPVulnerability)', 'tegatai-secure'), esc_html__('Off by default. When enabled, the slugs of your installed plugins and themes that are hosted on WordPress.org and the WordPress version are sent once a day to wpvulnerability.net to look up known vulnerabilities. Private plugins and themes are never sent. No other data is sent.', 'tegatai-secure'));
+        echo '</div>';
+
+        // Card 3: exclusions
+        echo '<div class="teg-card"><h3>' . esc_html__('Scanner Configuration', 'tegatai-secure') . '</h3><form onsubmit="tegSaveForm(this, event)"><label class="teg-switch-label">' . esc_html__('Exclude from Scan', 'tegatai-secure') . '</label><textarea name="tegatai_options[scanner_exclusions]" class="teg-form-input" rows="4" placeholder="/wp-content/cache/">' . esc_textarea($this->get_opt('scanner_exclusions', '')) . '</textarea><input type="submit" class="button button-primary" value="' . esc_attr__('Save', 'tegatai-secure') . '"></form></div>';
+
+        echo '</div>';
+
+        // Findings of the last scan, full width
+        if (isset($status['last_scan'])) {
+            echo '<div class="teg-grid" style="margin-top:16px;"><div class="teg-card" style="grid-column: 1 / -1;">';
+            echo '<h3>' . esc_html(sprintf(/* translators: %d: number of files */ __('Findings of the last scan (%d)', 'tegatai-secure'), count($bad))) . '</h3>';
+            if ($bad) {
+                echo '<div class="teg-scan-findings"><table class="widefat striped"><thead><tr><th>' . esc_html__('File', 'tegatai-secure') . '</th><th style="width:220px;">' . esc_html__('Issue', 'tegatai-secure') . '</th></tr></thead><tbody>';
+                foreach ($bad as $b) {
+                    echo '<tr><td><code class="teg-scan-file">' . esc_html((string) ($b['file'] ?? '')) . '</code></td><td>' . esc_html((string) ($b['issue'] ?? '')) . '</td></tr>';
+                }
+                echo '</tbody></table></div>';
+                echo '<p class="teg-switch-desc" style="display:block; margin-top:8px;">' . esc_html__('Functions like eval() or shell_exec() also appear in legitimate developer tools. Folders you trust can be excluded in the scanner configuration.', 'tegatai-secure') . '</p>';
+            } else {
+                echo '<div style="padding:10px; background:#dcfce7; color:#15803d; border-radius:4px; border:1px solid #bbf7d0; font-size:12px;">✓ ' . esc_html__('No suspicious files found.', 'tegatai-secure') . '</div>';
+            }
+            echo '</div></div>';
+        }
+
+        $this->render_vuln_card();
+    }
+
+    // Known vulnerabilities of core, plugins and themes (Scanner tab)
+    private function render_vuln_card() {
+        if (!class_exists('Tegatai_Vuln_Check')) return;
+        $r = Tegatai_Vuln_Check::results();
+        $on = Tegatai_Vuln_Check::enabled();
+        echo '<div class="teg-grid" style="margin-top:16px;"><div class="teg-card" style="grid-column: 1 / -1;">';
+        echo '<h3><span class="dashicons dashicons-warning" style="vertical-align:middle;"></span> ' . esc_html__('Known Vulnerabilities (WPVulnerability)', 'tegatai-secure') . '</h3>';
+        if (!$on) {
+            echo '<p class="teg-switch-desc" style="display:block;">' . esc_html__('Switch on the daily vulnerability check above to compare WordPress, your plugins and themes with the WPVulnerability database.', 'tegatai-secure') . '</p>';
+        } elseif (!$r['time']) {
+            echo '<p class="teg-switch-desc" style="display:block;">' . esc_html__('Not checked yet. The check runs with the daily maintenance job, or now with the button.', 'tegatai-secure') . '</p>';
+        } else {
+            echo '<p style="font-size:12px; margin:0 0 10px;">' . esc_html(sprintf(/* translators: 1: date, 2: number of checked items */ __('Last check: %1$s · %2$d items checked', 'tegatai-secure'), wp_date('Y-m-d H:i', (int) $r['time']), (int) $r['checked']));
+            if ($r['failed']) echo ' · <span style="color:#b45309;">' . esc_html(sprintf(/* translators: %d: number of items */ __('%d could not be checked', 'tegatai-secure'), (int) $r['failed'])) . '</span>';
+            echo '</p>';
+            if (!$r['items']) {
+                echo '<div style="padding:10px; background:#dcfce7; color:#15803d; border-radius:4px; border:1px solid #bbf7d0; font-size:12px;">✓ ' . esc_html__('No known vulnerabilities in the installed versions.', 'tegatai-secure') . '</div>';
+            } else {
+                $sev_style = ['critical' => 'background:#7f1d1d;color:#fff;', 'high' => 'background:#fee2e2;color:#b91c1c;', 'medium' => 'background:#fef3c7;color:#92400e;', 'low' => 'background:#f3f4f6;color:#374151;'];
+                $sev_label = ['critical' => __('critical', 'tegatai-secure'), 'high' => __('high', 'tegatai-secure'), 'medium' => __('medium', 'tegatai-secure'), 'low' => __('low', 'tegatai-secure')];
+                $type_label = ['core' => 'WordPress', 'plugin' => __('Plugin', 'tegatai-secure'), 'theme' => __('Theme', 'tegatai-secure')];
+                echo '<table class="widefat striped"><thead><tr><th>' . esc_html__('Severity', 'tegatai-secure') . '</th><th>' . esc_html__('Component', 'tegatai-secure') . '</th><th>' . esc_html__('Installed', 'tegatai-secure') . '</th><th>' . esc_html__('Vulnerability', 'tegatai-secure') . '</th><th>' . esc_html__('Fix', 'tegatai-secure') . '</th></tr></thead><tbody>';
+                foreach ($r['items'] as $i) {
+                    $sev = (string) $i['severity'];
+                    echo '<tr><td>' . (isset($sev_style[$sev]) ? '<span style="display:inline-block; padding:1px 7px; border-radius:9px; font-size:11px; font-weight:600; ' . esc_attr($sev_style[$sev]) . '">' . esc_html($sev_label[$sev]) . ($i['score'] !== null ? ' ' . esc_html(number_format_i18n((float) $i['score'], 1)) : '') . '</span>' : '–') . '</td>';
+                    echo '<td><strong>' . esc_html($i['name']) . '</strong><br><span class="teg-switch-desc">' . esc_html($type_label[$i['type']] ?? $i['type']) . '</span></td>';
+                    echo '<td><code>' . esc_html($i['version']) . '</code></td>';
+                    echo '<td>' . esc_html($i['title']) . ($i['cve'] !== '' ? ' <code>' . esc_html($i['cve']) . '</code>' : '') . ($i['link'] !== '' ? ' <a href="' . esc_url($i['link']) . '" target="_blank" rel="noopener noreferrer">' . esc_html__('Details', 'tegatai-secure') . '</a>' : '') . '</td>';
+                    echo '<td>' . ($i['fixed'] !== '' ? esc_html(sprintf(/* translators: %s: version */ __('update to %s or newer', 'tegatai-secure'), $i['fixed'])) : ($i['unfixed'] ? '<span style="color:#b91c1c;">' . esc_html__('no fix yet – deactivate or replace', 'tegatai-secure') . '</span>' : (strpos($i['range'], '≤ ') === 0 ? esc_html(sprintf(/* translators: %s: version */ __('update to a version after %s', 'tegatai-secure'), substr($i['range'], strlen('≤ ')))) : esc_html($i['range'] !== '' ? $i['range'] : '–')))) . '</td></tr>';
+                }
+                echo '</tbody></table>';
+            }
+            $this->render_vuln_overview($r);
+        }
+        echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="margin-top:12px;">';
+        echo '<input type="hidden" name="action" value="tegatai_vuln_check">';
+        echo wp_kses(wp_nonce_field('tegatai_vuln_check', '_wpnonce', true, false), TEGATAI_KSES_INPUT);
+        echo '<input type="submit" class="button button-secondary" value="' . esc_attr__('Check now', 'tegatai-secure') . '"' . ($on ? '' : ' disabled') . '>';
+        echo '</form>';
+        echo '</div></div>';
+    }
+
+    // Overview of the last vulnerability check, grouped: checked, without answer, not sent.
+    private function render_vuln_overview(array $r) {
+        $type_label = ['core' => 'WordPress', 'plugin' => __('Plugin', 'tegatai-secure'), 'theme' => __('Theme', 'tegatai-secure')];
+        $failed = [];
+        foreach ((array) $r['failed_list'] as $f) $failed[$f['type'] . '|' . $f['slug']] = $f;
+        $groups = ['ok' => [], 'fail' => [], 'private' => []];
+        foreach ((array) $r['sent'] as $e) {
+            $k = $e['type'] . '|' . $e['slug'];
+            if (isset($failed[$k])) {
+                $groups['fail'][] = $e + ['reason' => $failed[$k]['reason'] !== '' ? $failed[$k]['reason'] : '?'];
+                unset($failed[$k]);
+            } else {
+                $groups['ok'][] = $e;
+            }
+        }
+        // Left over: not sent because the time budget was used up
+        foreach ($failed as $f) $groups['fail'][] = $f + ['reason' => __('time limit, next run', 'tegatai-secure'), 'unsent' => true];
+        foreach ((array) $r['skipped'] as $sk) {
+            // Older results stored only the name
+            $sk = is_array($sk) ? $sk : ['type' => '', 'name' => (string) $sk];
+            $groups['private'][] = ['type' => (string) ($sk['type'] ?? ''), 'slug' => '', 'name' => (string) ($sk['name'] ?? '')];
+        }
+        if (!$groups['ok'] && !$groups['fail'] && !$groups['private']) return;
+
+        echo '<details class="teg-vuln-overview"' . ($groups['fail'] ? ' open' : '') . '><summary>' . esc_html(sprintf(/* translators: 1: sent, 2: not sent, 3: without answer */ __('Overview: %1$d sent, %2$d not sent, %3$d without answer', 'tegatai-secure'), count((array) $r['sent']), count($groups['private']), (int) $r['failed'])) . '</summary>';
+        echo '<p class="teg-switch-desc" style="display:block; margin:8px 0 10px;">' . esc_html__('Only the grey code under each name leaves the site (for WordPress the version number). Plugins and themes that are not on WordPress.org are never sent.', 'tegatai-secure') . '</p>';
+        $heads = [
+            'fail'    => ['#b45309', __('Sent, no answer', 'tegatai-secure')],
+            'ok'      => ['#15803d', __('Checked', 'tegatai-secure')],
+            'private' => ['#6b7280', __('Not sent – not on WordPress.org', 'tegatai-secure')],
+        ];
+        foreach ($heads as $g => [$color, $title]) {
+            if (!$groups[$g]) continue;
+            echo '<div class="teg-vuln-group"><div class="teg-vuln-group-head" style="color:' . esc_attr($color) . ';">' . esc_html($title) . ' (' . count($groups[$g]) . ')</div><ul class="teg-vuln-list">';
+            foreach ($groups[$g] as $e) {
+                $type = $e['type'] !== '' ? ($type_label[$e['type']] ?? $e['type']) : '';
+                echo '<li style="border-left-color:' . esc_attr($color) . ';"><span class="teg-vuln-name">' . esc_html($e['name']) . '</span>';
+                echo '<span class="teg-vuln-meta">' . esc_html($type) . ($e['slug'] !== '' ? ' · <code>' . esc_html($e['slug']) . '</code>' : '') . '</span>';
+                if ($g === 'fail') echo '<span class="teg-vuln-meta" style="color:#b45309;">' . esc_html($e['reason']) . '</span>';
+                echo '</li>';
+            }
+            echo '</ul></div>';
+        }
+        echo '</details>';
+    }
+
+    // Public threat feeds (Firewall tab)
+    private function render_threat_feeds_card() {
+        if (!class_exists('Tegatai_Threat_Feeds')) return;
+        $msg = isset($_GET['msg']) ? sanitize_key(wp_unslash($_GET['msg'])) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- display only
+        $info = Tegatai_Threat_Feeds::info();
+        $on = Tegatai_Threat_Feeds::enabled();
+        echo '<div class="teg-grid" style="margin-top:16px;"><div class="teg-card" style="grid-column: 1 / -1;">';
+        echo '<h3><span class="dashicons dashicons-shield-alt" style="vertical-align:middle;"></span> ' . esc_html__('Threat Intelligence (public block lists)', 'tegatai-secure') . '</h3>';
+        $this->render_toggle('threat_feeds_enabled', esc_html__('Use public block lists', 'tegatai-secure'), esc_html__('Downloads public block lists twice a day and checks every request locally against them. Visitor IPs never leave the server.', 'tegatai-secure'));
+        echo '<p class="teg-switch-desc" style="display:block; margin:8px 0 12px;">' . esc_html__('Spamhaus DROP (networks run by criminals) always blocks the whole site. A list that could not be renewed for 7 days blocks nothing. Logged-in administrators, whitelisted IPs, the Hive allowlist and private networks are never blocked.', 'tegatai-secure') . '</p>';
+        if ($msg === 'feeds_updated') {
+            echo '<div style="padding:10px; background:#dcfce7; color:#15803d; border-radius:4px; margin-bottom:12px; border:1px solid #bbf7d0; font-size:12px;">' . esc_html__('Block lists updated.', 'tegatai-secure') . '</div>';
+        } elseif ($msg === 'feeds_failed') {
+            echo '<div style="padding:10px; background:#fee2e2; color:#b91c1c; border-radius:4px; margin-bottom:12px; border:1px solid #fecaca; font-size:12px;">' . esc_html__('At least one list could not be updated, see the table.', 'tegatai-secure') . '</div>';
+        }
+        $modes = ['off' => __('Off', 'tegatai-secure'), 'login' => __('Login, XML-RPC and comments only', 'tegatai-secure'), 'all' => __('Whole site', 'tegatai-secure')];
+        echo '<form onsubmit="tegSaveForm(this, event)" style="display:grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap:12px; align-items:end;">';
+        foreach (['attackers' => __('Attackers of the last 48 hours (blocklist.de)', 'tegatai-secure'), 'tor' => __('Tor exit nodes', 'tegatai-secure')] as $feed => $label) {
+            echo '<div><label class="teg-switch-label">' . esc_html($label) . '</label><select name="tegatai_options[threat_feed_' . esc_attr($feed) . ']" class="teg-form-input">';
+            foreach ($modes as $k => $l) echo '<option value="' . esc_attr($k) . '"' . selected($info[$feed]['mode'], $k, false) . '>' . esc_html($l) . '</option>';
+            echo '</select></div>';
+        }
+        echo '<div><input type="submit" class="button button-primary" value="' . esc_attr__('Save', 'tegatai-secure') . '"></div></form>';
+        echo '<table class="widefat striped" style="margin-top:14px;"><thead><tr><th>' . esc_html__('List', 'tegatai-secure') . '</th><th>' . esc_html__('Blocks', 'tegatai-secure') . '</th><th>' . esc_html__('Entries', 'tegatai-secure') . '</th><th>' . esc_html__('Updated', 'tegatai-secure') . '</th><th>' . esc_html__('Status', 'tegatai-secure') . '</th></tr></thead><tbody>';
+        foreach ($info as $feed => $i) {
+            if ($i['mode'] === 'off') {
+                $state = '<span style="color:#6b7280;">' . esc_html__('off', 'tegatai-secure') . '</span>';
+            } elseif (!$i['ok'] && $i['time']) {
+                $state = '<span style="color:#b91c1c;">' . esc_html($i['error']) . '</span>' . ($i['fresh'] ? ' <span style="color:#6b7280;">(' . esc_html__('previous list stays active', 'tegatai-secure') . ')</span>' : '');
+            } elseif ($i['fresh']) {
+                $state = '<span style="color:#15803d;">✓ ' . esc_html__('active', 'tegatai-secure') . '</span>';
+            } else {
+                $state = '<span style="color:#b45309;">' . esc_html__('not downloaded yet', 'tegatai-secure') . '</span>';
+            }
+            echo '<tr><td><strong>' . esc_html($i['label']) . '</strong></td><td>' . esc_html($modes[$i['mode']]) . '</td><td>' . ($i['entries'] ? (int) $i['entries'] : '–') . '</td><td>' . ($i['updated'] ? esc_html(wp_date('Y-m-d H:i', $i['updated'])) : '–') . '</td><td>' . wp_kses_post($state) . '</td></tr>';
+        }
+        echo '</tbody></table>';
+        echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="margin-top:12px;">';
+        echo '<input type="hidden" name="action" value="tegatai_feeds_update">';
+        echo wp_kses(wp_nonce_field('tegatai_feeds_update', '_wpnonce', true, false), TEGATAI_KSES_INPUT);
+        echo '<input type="submit" class="button button-secondary" value="' . esc_attr__('Update lists now', 'tegatai-secure') . '"' . ($on ? '' : ' disabled') . '>';
+        echo '</form>';
+        echo '<p class="teg-switch-desc" style="display:block; margin-top:10px;">' . esc_html__('Sources: Spamhaus DROP (spamhaus.org), blocklist.de, Tor Project (check.torproject.org). Only the lists are downloaded; nothing about your site or your visitors is sent.', 'tegatai-secure') . '</p>';
+        echo '</div></div>';
+    }
+
     private function render_abuseipdb_card() {
         if (!class_exists('Tegatai_AbuseIPDB')) return;
         $st = Tegatai_AbuseIPDB::status();
@@ -873,7 +1077,7 @@ class Tegatai_Admin {
                   $score += !empty($ops['server_protect_files']) ? 8 : 0;
                   $score += !empty($ops['server_hide_system_files']) ? 5 : 0;
                   $score += !empty($ops['server_block_dotfiles']) ? 5 : 0;
-                  $score += !empty($ops['enable_auto_backup']) ? 5 : 0;
+                  $score += (!empty($ops['enable_auto_backup']) || (class_exists('Tegatai_Bakkuappu') && Tegatai_Bakkuappu::reliable()[0])) ? 5 : 0;
                   $score += ($fails_24h===0 ? 4 : 0) + ($blocks_24h<100 ? 3 : 0);
                   $score = max(0,min(100,$score));
                   $status = $score >= 85 ? __('PROTECTED','tegatai-secure') : ($score >= 65 ? __('ATTENTION','tegatai-secure') : __('CRITICAL','tegatai-secure'));
@@ -902,7 +1106,7 @@ class Tegatai_Admin {
                   if (empty($ops['server_protect_files'])) {
                     $recommendations[] = ['level'=>'recommended','title'=>__('Enable protected server files','tegatai-secure'),'desc'=>__('Adds an extra server-level barrier around sensitive files and paths.','tegatai-secure'),'tab'=>'server','action'=>__('Review Server Rules','tegatai-secure')];
                   }
-                  if (empty($ops['enable_auto_backup'])) {
+                  if (empty($ops['enable_auto_backup']) && !(class_exists('Tegatai_Bakkuappu') && Tegatai_Bakkuappu::reliable()[0])) {
                     $recommendations[] = ['level'=>'recommended','title'=>__('Review automated backups','tegatai-secure'),'desc'=>__('A recent recoverable backup is an important part of a complete security strategy.','tegatai-secure'),'tab'=>'backups','action'=>__('Review Backups','tegatai-secure')];
                   }
                   if (empty($ops['enable_auto_quarantine'])) {
@@ -912,7 +1116,7 @@ class Tegatai_Admin {
                   $score_breakdown = [
                     __('Core protection modules','tegatai-secure') => (int)round(($enabled/count($protection))*70),
                     __('Server hardening','tegatai-secure') => (int)(!empty($ops['server_protect_files']) ? 8 : 0) + (int)(!empty($ops['server_hide_system_files']) ? 5 : 0) + (int)(!empty($ops['server_block_dotfiles']) ? 5 : 0),
-                    __('Backups','tegatai-secure') => !empty($ops['enable_auto_backup']) ? 5 : 0,
+                    __('Backups','tegatai-secure') => (!empty($ops['enable_auto_backup']) || (class_exists('Tegatai_Bakkuappu') && Tegatai_Bakkuappu::reliable()[0])) ? 5 : 0,
                     __('Recent activity','tegatai-secure') => ($fails_24h===0 ? 4 : 0) + ($blocks_24h<100 ? 3 : 0),
                   ];
                 ?>
@@ -1138,8 +1342,8 @@ class Tegatai_Admin {
         echo '<input type="submit" class="button button-primary" style="margin-top:10px;" value="' . esc_attr__('Save', 'tegatai-secure') . '" ></form></div>';
     }
 
-    private function render_toggle($key, $label, $desc = '') {
-        $val = $this->get_opt($key);
+    private function render_toggle($key, $label, $desc = '', $default = 0) {
+        $val = $this->get_opt($key, $default);
         // reCAPTCHA wins when both flags are set (old settings): show Turnstile as off
         if ($key === 'enable_turnstile' && $this->get_opt('enable_recaptcha')) $val = 0;
         $checked = $val ? 'checked' : '';
@@ -1150,7 +1354,7 @@ class Tegatai_Admin {
 
     private function render_full_tabs($tab) {
         if ($tab == 'firewall') { echo '
-<div class="teg-grid"><div class="teg-card"><h3>' . esc_html__('WAF Settings', 'tegatai-secure') . '</h3>'; $this->render_toggle('enable_waf', esc_html__('Enable WAF', 'tegatai-secure'), esc_html__('Activates the Web Application Firewall to block malicious requests.', 'tegatai-secure')); $this->render_toggle('block_fake_bots', esc_html__('Block Bad Bots', 'tegatai-secure'), esc_html__('Blocks known malicious bots, scrapers, and automated attack tools.', 'tegatai-secure')); $this->render_toggle('enable_rate_limit', esc_html__('Rate Limit', 'tegatai-secure'), esc_html__('Prevents brute-force attacks by limiting requests per minute.', 'tegatai-secure')); $this->render_toggle('enable_404_block', esc_html__('404 Trap', 'tegatai-secure'), esc_html__('Bans IPs that generate too many 404 Not Found errors.', 'tegatai-secure')); $this->render_toggle('enable_upload_guard', esc_html__('Upload Guard', 'tegatai-secure'), esc_html__('Blocks uploads of executable or disguised script files.', 'tegatai-secure')); $this->render_toggle('block_ai_bots', esc_html__('Block AI Bots', 'tegatai-secure'), esc_html__('Stops OpenAI, ChatGPT, and other AI scrapers from crawling your content.', 'tegatai-secure')); $this->render_toggle('allow_ai_user_fetch', esc_html__('Allow AI User Fetches', 'tegatai-secure'), esc_html__('Lets AI assistants open a page when a person asks them to (Claude-User, ChatGPT-User, Perplexity-User). Training crawlers stay blocked.', 'tegatai-secure')); $this->render_toggle('block_seo_bots', esc_html__('Block SEO Bots', 'tegatai-secure'), esc_html__('Blocks aggressive SEO crawlers like Ahrefs or Semrush.', 'tegatai-secure')); echo '</div><div class="teg-card"><h3>' . esc_html__('WAF Whitelist', 'tegatai-secure') . '</h3><form onsubmit="tegSaveForm(this, event)"><label class="teg-switch-label">' . esc_html__('Allowed URLs', 'tegatai-secure') . '</label><textarea name="tegatai_options[waf_whitelist_urls]" class="teg-form-input">'.esc_textarea($this->get_opt('waf_whitelist_urls', '')).'</textarea><input type="submit" class="button button-primary" value="' . esc_attr__('Save', 'tegatai-secure') . '" ></form></div><div class="teg-card"><h3>' . esc_html__('Custom Rules', 'tegatai-secure') . '</h3><form onsubmit="tegSaveForm(this, event)"><label class="teg-switch-label">' . esc_html__('Custom Regex Filters', 'tegatai-secure') . '</label><p class="teg-switch-desc">' . wp_kses_post(__('One regex per line (e.g., <code>/bad-bot/i</code>).', 'tegatai-secure')) . '</p><textarea name="tegatai_options[custom_waf_blocklist]" class="teg-form-input">'.esc_textarea($this->get_opt('custom_waf_blocklist', '')).'</textarea><input type="submit" class="button button-primary" value="' . esc_attr__('Save', 'tegatai-secure') . '" ></form></div><div class="teg-card"><h3>' . esc_html__('IP Lists', 'tegatai-secure') . '</h3><form onsubmit="tegSaveForm(this, event)"><label class="teg-switch-label">' . esc_html__('Whitelist IPs', 'tegatai-secure') . '</label><textarea name="tegatai_options[whitelist_ips]" class="teg-form-input">'.esc_textarea($this->get_opt('whitelist_ips', '')).'</textarea><label class="teg-switch-label">' . esc_html__('Blacklist IPs', 'tegatai-secure') . '</label><textarea name="tegatai_options[blacklist_ips]" class="teg-form-input">'.esc_textarea($this->get_opt('blacklist_ips', '')).'</textarea><input type="submit" class="button button-primary" value="' . esc_attr__('Save', 'tegatai-secure') . '" ></form></div></div>'; $this->render_abuseipdb_card(); }
+<div class="teg-grid"><div class="teg-card"><h3>' . esc_html__('WAF Settings', 'tegatai-secure') . '</h3>'; $this->render_toggle('enable_waf', esc_html__('Enable WAF', 'tegatai-secure'), esc_html__('Activates the Web Application Firewall to block malicious requests.', 'tegatai-secure')); $this->render_toggle('block_fake_bots', esc_html__('Block Bad Bots', 'tegatai-secure'), esc_html__('Blocks known malicious bots, scrapers, and automated attack tools.', 'tegatai-secure')); $this->render_toggle('enable_rate_limit', esc_html__('Rate Limit', 'tegatai-secure'), esc_html__('Prevents brute-force attacks by limiting requests per minute.', 'tegatai-secure')); $this->render_toggle('enable_404_block', esc_html__('404 Trap', 'tegatai-secure'), esc_html__('Bans IPs that generate too many 404 Not Found errors.', 'tegatai-secure')); $this->render_toggle('enable_upload_guard', esc_html__('Upload Guard', 'tegatai-secure'), esc_html__('Blocks uploads of executable or disguised script files.', 'tegatai-secure')); $this->render_toggle('block_ai_bots', esc_html__('Block AI Bots', 'tegatai-secure'), esc_html__('Stops OpenAI, ChatGPT, and other AI scrapers from crawling your content.', 'tegatai-secure')); $this->render_toggle('allow_ai_user_fetch', esc_html__('Allow AI User Fetches', 'tegatai-secure'), esc_html__('Lets AI assistants open a page when a person asks them to (Claude-User, ChatGPT-User, Perplexity-User). Training crawlers stay blocked.', 'tegatai-secure')); $this->render_toggle('block_seo_bots', esc_html__('Block SEO Bots', 'tegatai-secure'), esc_html__('Blocks aggressive SEO crawlers like Ahrefs or Semrush.', 'tegatai-secure')); echo '</div><div class="teg-card"><h3>' . esc_html__('WAF Whitelist', 'tegatai-secure') . '</h3><form onsubmit="tegSaveForm(this, event)"><label class="teg-switch-label">' . esc_html__('Allowed URLs', 'tegatai-secure') . '</label><textarea name="tegatai_options[waf_whitelist_urls]" class="teg-form-input">'.esc_textarea($this->get_opt('waf_whitelist_urls', '')).'</textarea><input type="submit" class="button button-primary" value="' . esc_attr__('Save', 'tegatai-secure') . '" ></form></div><div class="teg-card"><h3>' . esc_html__('Custom Rules', 'tegatai-secure') . '</h3><form onsubmit="tegSaveForm(this, event)"><label class="teg-switch-label">' . esc_html__('Custom Regex Filters', 'tegatai-secure') . '</label><p class="teg-switch-desc">' . wp_kses_post(__('One regex per line (e.g., <code>/bad-bot/i</code>).', 'tegatai-secure')) . '</p><textarea name="tegatai_options[custom_waf_blocklist]" class="teg-form-input">'.esc_textarea($this->get_opt('custom_waf_blocklist', '')).'</textarea><input type="submit" class="button button-primary" value="' . esc_attr__('Save', 'tegatai-secure') . '" ></form></div><div class="teg-card"><h3>' . esc_html__('IP Lists', 'tegatai-secure') . '</h3><form onsubmit="tegSaveForm(this, event)"><label class="teg-switch-label">' . esc_html__('Whitelist IPs', 'tegatai-secure') . '</label><textarea name="tegatai_options[whitelist_ips]" class="teg-form-input">'.esc_textarea($this->get_opt('whitelist_ips', '')).'</textarea><label class="teg-switch-label">' . esc_html__('Blacklist IPs', 'tegatai-secure') . '</label><textarea name="tegatai_options[blacklist_ips]" class="teg-form-input">'.esc_textarea($this->get_opt('blacklist_ips', '')).'</textarea><input type="submit" class="button button-primary" value="' . esc_attr__('Save', 'tegatai-secure') . '" ></form></div></div>'; $this->render_threat_feeds_card(); $this->render_abuseipdb_card(); }
         elseif ($tab == 'masking') { $this->render_mask_tab(); }
         elseif ($tab == 'server') { echo '<div class="teg-grid"><div class="teg-card"><h3>' . esc_html__('Server Rules', 'tegatai-secure') . '</h3>'; $this->render_toggle('server_disable_indexing', esc_html__('Disable Directory Browsing', 'tegatai-secure'), esc_html__('Prevents attackers from seeing lists of your files.', 'tegatai-secure')); $this->render_toggle('server_protect_files', esc_html__('Protect Sensitive Files', 'tegatai-secure'), esc_html__('Blocks access to .env, .sql, .bak, .log, and .git files.', 'tegatai-secure')); $this->render_toggle('server_hide_system_files', esc_html__('Block System Files', 'tegatai-secure'), esc_html__('Hides readme.html, license.txt, and wp-config.php from the web.', 'tegatai-secure')); $this->render_toggle('server_block_dotfiles', esc_html__('Block Dotfiles', 'tegatai-secure'), esc_html__('Denies access to hidden files (e.g., .htaccess).', 'tegatai-secure')); $this->render_toggle('server_block_xmlrpc', esc_html__('Block XML-RPC', 'tegatai-secure'), esc_html__('Disables xmlrpc.php to prevent DDoS and brute-force attacks.', 'tegatai-secure')); $this->render_toggle('server_disable_php_uploads', esc_html__('Disable PHP in Uploads', 'tegatai-secure'), esc_html__('Prevents execution of malicious backdoors in your media folder.', 'tegatai-secure')); $this->render_toggle('server_allow_plugin_php', esc_html__('Allow direct PHP in Plugins & Themes', 'tegatai-secure'), esc_html__('Off (recommended): direct requests for PHP files in plugins and themes are blocked, except the files under "PHP Exceptions". Switch on only if a plugin still fails because of this.', 'tegatai-secure')); $this->render_toggle('server_filter_bad_bots', esc_html__('Ultimate Bad Bot Filter', 'tegatai-secure'), esc_html__('Blocks hacking tools, AI scrapers and SEO crawlers on the web server (nginx file or .htaccess).', 'tegatai-secure')); $this->render_toggle('server_hotlink_protection', esc_html__('Hotlink Protection', 'tegatai-secure'), esc_html__('Prevents other sites from embedding your images and stealing bandwidth.', 'tegatai-secure')); $this->render_rules_status(); echo '<div style="background:#f9fafb; padding:12px; border-radius:6px; margin-top:16px; border:1px solid #e5e7eb;"><form method="post" action="'.esc_url(admin_url('admin-post.php')).'"><input type="hidden" name="action" value="tegatai_write_rules">'.wp_kses(wp_nonce_field('tegatai_write_nonce', '_wpnonce', true, false), TEGATAI_KSES_INPUT).'<input type="submit" class="button button-primary" value="' . esc_attr__('Write rules to config', 'tegatai-secure') . '" ></form></div></div><div class="teg-card"><h3>' . esc_html__('Custom Protection', 'tegatai-secure') . '</h3><form onsubmit="tegSaveForm(this, event)"><label class="teg-switch-label">' . esc_html__('Protected Directories', 'tegatai-secure') . '</label><input type="text" name="tegatai_options[server_protected_dirs]" value="'.esc_attr($this->get_opt('server_protected_dirs', '')).'" class="teg-form-input">
 <label class="teg-switch-label" style="margin-top:10px;">' . esc_html__('Block Specific Files', 'tegatai-secure') . '</label>
@@ -1209,6 +1413,8 @@ class Tegatai_Admin {
         }
         elseif ($tab == 'headers') { echo '<div class="teg-grid"><div class="teg-card"><h3>' . esc_html__('HTTP Security Headers', 'tegatai-secure') . '</h3>'; $this->render_toggle('header_xfo', esc_html__('X-Frame-Options', 'tegatai-secure'), esc_html__('Clickjacking protection.', 'tegatai-secure')); $this->render_toggle('header_nosniff', esc_html__('X-Content-Type-Options', 'tegatai-secure'), esc_html__('Stops browsers from MIME-sniffing.', 'tegatai-secure')); $this->render_toggle('header_xss', esc_html__('X-XSS-Protection', 'tegatai-secure'), esc_html__('Outdated: current browsers ignore it. Sends "0" (filter off) as recommended today; better leave it off and use the Content Security Policy.', 'tegatai-secure')); $this->render_toggle('header_hsts', esc_html__('HSTS (SSL)', 'tegatai-secure'), esc_html__('Enforces strict HTTPS connections.', 'tegatai-secure')); $this->render_toggle('header_hsts_subdomains', esc_html__('HSTS: include subdomains', 'tegatai-secure'), esc_html__('Only enable if ALL subdomains are reachable via HTTPS, otherwise they become unreachable for a year.', 'tegatai-secure')); $this->render_toggle('header_ref', esc_html__('Referrer Policy', 'tegatai-secure'), esc_html__('Controls referrer information.', 'tegatai-secure')); $this->render_toggle('header_permissions', esc_html__('Permissions-Policy', 'tegatai-secure'), esc_html__('Restricts access to browser features (camera, mic).', 'tegatai-secure')); $this->render_toggle('header_csp', esc_html__('Content Security Policy (basic)', 'tegatai-secure'), esc_html__('Permissive baseline policy: restricts resources to HTTPS/same origin and blocks plain-HTTP content. It allows inline scripts and eval, so it does NOT protect against XSS.', 'tegatai-secure')); $this->render_toggle('header_coop', esc_html__('Cross-Origin-Opener-Policy', 'tegatai-secure'), esc_html__('Separates this site from windows of other sites (same-origin-allow-popups: windows this site opens, e.g. share dialogs, keep working).', 'tegatai-secure')); $this->render_toggle('header_corp', esc_html__('Cross-Origin-Resource-Policy', 'tegatai-secure'), esc_html__('Other sites may not load files of this site in the browser (same-site: subdomains are allowed). Leave it off if your other domains embed images or files from this site.', 'tegatai-secure')); echo '</div></div>'; }
         elseif ($tab == 'backups') { 
+        // Bakkuappu (if active): status, backup handover and incident snapshots
+        if (class_exists('Tegatai_Bakkuappu')) Tegatai_Bakkuappu::render_card(\Closure::fromCallable([$this, 'render_toggle']));
         echo '<div class="teg-grid">';
         
         echo '<div class="teg-card">';
@@ -1304,22 +1510,7 @@ class Tegatai_Admin {
         
         echo '</div>'; 
     }
-        elseif ($tab == 'scanner') { echo '<div class="teg-grid"><div class="teg-card"><h3>' . esc_html__('Malware & Integrity Scanner', 'tegatai-secure') . '</h3>'; 
-        $this->render_toggle('enable_auto_quarantine', esc_html__('Auto-Quarantine (IPS)', 'tegatai-secure'), esc_html__('Automatically moves detected malware to a safe location.', 'tegatai-secure')); 
-        // External service: off by default, only runs after the administrator opts in
-        $this->render_toggle('enable_vuln_check', esc_html__('Daily vulnerability check (WPVulnerability)', 'tegatai-secure'), esc_html__('Off by default. When enabled, the slugs of your installed plugins are sent once a day to wpvulnerability.net to look up known vulnerabilities. No other data is sent.', 'tegatai-secure')); 
-        $status = get_option('tegatai_scan_status'); $is_running = isset($status['running']) && $status['running']; if ($is_running) { echo '<div style="padding:16px; background:#e0f2fe; border:1px solid #bae6fd; color:#0369a1; border-radius:6px; margin-bottom:16px;">' . esc_html__('Scan running...', 'tegatai-secure') . '</div>'; $scan_token = isset($status['scan_token']) ? (string)$status['scan_token'] : ''; $is_stale = empty($status['start_time']) || (time() - intval($status['start_time'])) > HOUR_IN_SECONDS; if ($scan_token !== '' && !$is_stale) { echo '<div data-tegatai-continue="' . esc_url(add_query_arg(['action' => 'tegatai_scan_process', 'scan_token' => rawurlencode($scan_token)], admin_url('admin-post.php'))) . '"></div>'; } echo '<form method="post" action="'.esc_url(admin_url('admin-post.php')).'"><input type="hidden" name="action" value="tegatai_scan_reset">'.wp_kses(wp_nonce_field('tegatai_scan_reset_nonce', '_wpnonce', true, false), TEGATAI_KSES_INPUT).'<input type="submit" class="button button-secondary" value="' . esc_attr__('Abort / reset scan', 'tegatai-secure') . '" data-tegatai-confirm="' . esc_attr__('Abort the running scan and reset its state?', 'tegatai-secure') . '"></form>'; } else { echo '<form method="post" action="'.esc_url(admin_url('admin-post.php')).'"><input type="hidden" name="action" value="tegatai_scan_start">'.wp_kses(wp_nonce_field('tegatai_scan_nonce', '_wpnonce', true, false), TEGATAI_KSES_INPUT).'<input type="submit" class="button button-primary" value="' . esc_attr__('Start New Scan', 'tegatai-secure') . '"  style="padding:8px 16px;"></form>';
-
-echo '<form method="post" action="'.esc_url(admin_url('admin-post.php')).'" style="display:inline-block; margin-top:8px;">
-<input type="hidden" name="action" value="tegatai_scan_snapshot">
-' . wp_kses(wp_nonce_field('tegatai_scan_nonce', '_wpnonce', true, false), TEGATAI_KSES_INPUT) . '
-<input type="submit"
-class="button button-secondary"
-value="📸 ' . esc_attr__('Create File Snapshot', 'tegatai-secure') . '"
-style="padding:8px 16px;"
-data-tegatai-confirm="' . esc_attr__('Save current state as a safe baseline?', 'tegatai-secure') . '">
-</form>';
-    } if (isset($status['last_scan'])) { echo '<hr style="margin:16px 0; border:0; border-top:1px solid #eee;">'; echo '<div style="display:flex; justify-content:space-between; margin-bottom:8px; font-size:12px;"><strong>' . esc_html__('Last Result:', 'tegatai-secure') . '</strong> <span>' . esc_html($status['last_scan']) . '</span></div>'; echo '<div style="display:flex; justify-content:space-between; margin-bottom:16px; font-size:12px;"><strong>' . esc_html__('Files Checked:', 'tegatai-secure') . '</strong> <span>' . intval($status['files_checked']) . '</span></div>'; if (!empty($status['bad_files'])) { echo '<table class="teg-table"><thead><tr><th>Datei</th><th>' . esc_html__('Issue', 'tegatai-secure') . '</th></tr></thead><tbody>'; foreach ($status['bad_files'] as $bad) echo '<tr><td style="color:var(--teg-danger);">' . esc_html($bad['file']) . '</td><td>' . esc_html($bad['issue']) . '</td></tr>'; echo '</tbody></table>'; } else { echo '<div style="padding:12px; background:#dcfce7; color:#15803d; border-radius:6px; font-weight:bold; text-align:center; font-size:12px;">✅ Sauber.</div>'; } } echo '</div><div class="teg-card"><h3>' . esc_html__('Scanner Configuration', 'tegatai-secure') . '</h3><form onsubmit="tegSaveForm(this, event)"><label class="teg-switch-label">' . esc_html__('Exclude from Scan', 'tegatai-secure') . '</label><textarea name="tegatai_options[scanner_exclusions]" class="teg-form-input" placeholder="/wp-content/cache/">'.esc_textarea($this->get_opt('scanner_exclusions', '')).'</textarea><input type="submit" class="button button-primary" value="' . esc_attr__('Save', 'tegatai-secure') . '" ></form></div></div>'; }
+        elseif ($tab == 'scanner') { $this->render_scanner_tab(); }
         elseif ($tab == 'sessions') { echo '<div class="teg-grid"><div class="teg-card"><h3>' . esc_html__('Session Security', 'tegatai-secure') . '</h3>'; $this->render_toggle('enable_ip_guard', esc_html__('IP Guard', 'tegatai-secure'), esc_html__('Invalidates the session if the users IP address changes.', 'tegatai-secure')); $this->render_toggle('enable_browser_guard', esc_html__('Browser Guard', 'tegatai-secure'), esc_html__('Invalidates the session if the users browser changes.', 'tegatai-secure')); $this->render_toggle('enable_single_session', esc_html__('Single Session', 'tegatai-secure'), esc_html__('Allows only one active session per user; older sessions are logged out.', 'tegatai-secure')); echo '<form onsubmit="tegSaveForm(this, event)" style="margin-top:16px;"><label class="teg-switch-label">' . esc_html__('Max Session (Min)', 'tegatai-secure') . '</label><input type="number" name="tegatai_options[session_max_lifetime]" value="'.esc_attr($this->get_opt('session_max_lifetime')).'" class="teg-form-input"><input type="submit" class="button button-primary" value="' . esc_attr__('Save', 'tegatai-secure') . '" ></form></div><div class="teg-card" style="grid-column: 1 / -1;"><h3>' . esc_html__('Active Sessions', 'tegatai-secure') . '</h3><div style="overflow-x:auto;"><table class="teg-table"><thead><tr><th>' . esc_html__('User', 'tegatai-secure') . '</th><th>IP</th><th>' . esc_html__('Browser', 'tegatai-secure') . '</th><th>' . esc_html__('Action', 'tegatai-secure') . '</th></tr></thead><tbody>'; foreach(Tegatai_SessionManager::get_all_sessions() as $s): echo "<tr><td>".esc_html($s['username'])."</td><td><code>".esc_html($s['ip'])."</code></td><td><span style='font-size:11px; color:#666;'>".esc_html(substr($s['ua'],0,40))."...</span></td><td><form method='post' action='".esc_url(admin_url('admin-post.php'))."'><input type='hidden' name='action' value='tegatai_kill_session'><input type='hidden' name='user_id' value='".(int) $s['user_id']."'><input type='hidden' name='verifier' value='".esc_attr($s['verifier'])."'><input type='hidden' name='_wpnonce' value='".esc_attr(wp_create_nonce('tegatai_session_nonce'))."'><input type='submit' class='button button-secondary' style='color:var(--teg-danger);' value='" . esc_attr__('Kill', 'tegatai-secure') . "'></form></td></tr>"; endforeach; echo '</tbody></table></div></div></div>'; }
         elseif ($tab == 'bans') { $this->render_bans_tab(); }
         elseif ($tab == 'secrets') { $this->render_secrets_tab(); }
@@ -1701,6 +1892,7 @@ data-tegatai-confirm="' . esc_attr__('Save current state as a safe baseline?', '
                     'notice'       => ['#d97706', __('missing or extra non-PHP files', 'tegatai-secure')],
                     'issues'       => ['#b91c1c', __('changed or extra PHP files', 'tegatai-secure')],
                     'unverifiable' => ['#6b7280', __('not on WordPress.org', 'tegatai-secure')],
+                    'skipped'      => ['#b45309', __('not checked (time limit) – run the check again', 'tegatai-secure')],
                 ];
                 echo '<div class="teg-table" style="margin-top:16px;"><table class="widefat striped"><thead><tr><th>' . esc_html__('Plugin', 'tegatai-secure') . '</th><th>' . esc_html__('Version', 'tegatai-secure') . '</th><th>' . esc_html__('Result', 'tegatai-secure') . '</th></tr></thead><tbody>';
                 foreach ($pres['plugins'] as $p) {

@@ -1,3 +1,33 @@
+## [2.3.4] - Threat intelligence
+
+### Added
+
+* **Public block lists** (`includes/threat_feeds.php`, `Tegatai_Threat_Feeds`, opt-in `threat_feeds_enabled`, Firewall tab):
+  * Feeds: Spamhaus DROP (`drop.txt` + `dropv6.txt`, always whole site), blocklist.de (`bruteforcelogin.txt` + `apache.txt`, `threat_feed_attackers`: off / login / all, default login), Tor exit nodes (`torbulkexitlist`, `threat_feed_tor`, default off).
+  * Downloaded twice a day (`tegatai_threat_feeds_update`), parsed, private / reserved space and entries wider than /8 or /16 dropped, merged and written as sorted binary ranges (`uploads/tegatai-secure/threat/<feed>.bin`, magic `TGF1`). Lookup per request with a binary search (< 1 µs).
+  * Fail open: a failed download keeps the old file, a list below its plausible minimum is rejected, a file older than 7 days is ignored.
+  * Firewall: checked after the expiring bans and before GeoIP; logged-in admins, `is_protected_ip()` of the firewall and of the Hive pass. "login" means login page / custom slug, `xmlrpc.php` and comment POSTs. Log type `FEED-BLK`.
+  * WP-CLI `tegatai feeds-update`, `tegatai feeds-check <ip>`.
+* **Vulnerability check** (`includes/vuln_check.php`, `Tegatai_Vuln_Check`, existing opt-in `enable_vuln_check`):
+  * Core (`/core/<version>/`), plugins and themes; 12 h transient per slug and version; 60 s budget per run.
+  * Only plugins and themes hosted on WordPress.org are sent: taken from the `update_plugins` / `update_themes` transients of the WordPress update check (plugin entries with id `w.org/plugins/…`, theme entries with a wordpress.org/themes URL; the update check runs once if it never ran). Plugins and themes with an own `Update URI` are skipped as well. Skipped names are listed on the card and in WP-CLI (`skipped`).
+  * Result in `tegatai_vuln_results` (severity from CVSS, CVE, fix version, link); new findings to log (`SEC-WARN`) and timeline; card on the Scanner tab with "Check now"; WP-CLI `tegatai vuln-check`.
+  * Hive status warning `vulnerabilities`.
+  * Overview of every run (`sent`, `failed_list` with reason, `skipped` with type) on the Scanner tab (collapsible table "Sent as") and in `wp tegatai vuln-check`.
+
+* **Bakkuappu cooperation** (`includes/bakkuappu_bridge.php`, `Tegatai_Bakkuappu`), only through `Bakkuappu\Integration\Api` (Bakkuappu 2.0.8+; older versions get a hint to update):
+  * Handover: `Tegatai_Backup::cron_job()` skips the scheduled backup while `reliable()` holds (backup key, a schedule, last job not `error`/`aborted`, newest backup younger than 8 days) and `bakkuappu_keep_tegatai_backups` is off. State changes go to the log and timeline once (`tegatai_bakkuappu_handover`).
+  * New action `tegatai_incident` ($kind, $detail), fired by `Tegatai_Quarantine::quarantine_file()` and a failed `Tegatai_Log_Chain::verify()`; with `bakkuappu_incident_backups` (default on) Tegatai requests a `db` backup, at most one every 6 hours.
+  * `bakkuappu_job_finished`: failed jobs, restores and requested jobs in the log, failures and restores also in the timeline.
+  * Backup tab: status card (key, schedules, newest backups, last job, "Back up database now", link), card "Working together" with both switches. Dashboard score and recommendation count reliable Bakkuappu backups. Hive status reads Bakkuappu through the interface when available.
+
+### Changed
+
+* Scanner tab rebuilt (`render_scanner_tab()`): three cards (status with stat boxes and actions, settings, exclusions) of equal height, findings of the last scan in a full-width card (sticky header, max. 420 px, scrollable), hard-coded German strings ("Datei", "Sauber.") replaced by translatable ones. Vulnerability overview grouped in tiles instead of a wide table. Core lookup with the release number of development versions (`7.3-alpha-66008` → `7.3`), HTTP 404 counts as "no entries".
+* `Tegatai_Plugin_Integrity::check()` only requests checksums for plugins hosted on WordPress.org (`Tegatai_Vuln_Check::wporg_hosted()`, now public, with the WP.org slug; `own_update_uri()` skips plugins with their own Update URI). Private plugins are `unverifiable` and never sent.
+* Plugin Check: `Tegatai_Plugin_Integrity::check()` without `set_time_limit()`; in a web request it stops 10 s before `max_execution_time` and marks the remaining plugins as `skipped` ("not checked (time limit)"). `Tegatai_Backup_Recovery`: `check_admin_referer()` also in `require_pin()` and `restore_download()`, where `$_POST` is read.
+* `Tegatai_Scanner::check_cve_vulnerabilities()` now calls `Tegatai_Vuln_Check::cron()`; the version range parser moved there.
+
 ## [2.3.3] - Bakkuappu in the Hive network overview
 
 ### Added

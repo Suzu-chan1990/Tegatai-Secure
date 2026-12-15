@@ -743,7 +743,7 @@ class Tegatai_Hive {
 
     // --- Network overview (status reports, v3 only) ---
 
-    const STATUS_WARNINGS = ['secrets_path', 'legacy_secrets', 'pq_selftest', 'no_recent_backup', 'core_update', 'plugin_updates', 'plugin_integrity', 'debug_display', 'hive_queue', 'bakkuappu_job', 'bakkuappu_vault'];
+    const STATUS_WARNINGS = ['secrets_path', 'legacy_secrets', 'pq_selftest', 'no_recent_backup', 'core_update', 'plugin_updates', 'plugin_integrity', 'debug_display', 'hive_queue', 'bakkuappu_job', 'bakkuappu_vault', 'vulnerabilities'];
 
     /**
      * Status of the Bakkuappu backup plugin on this site, or null when it is not active.
@@ -752,6 +752,16 @@ class Tegatai_Hive {
      * result of the last job.
      */
     public static function bakkuappu_status() {
+        // Bakkuappu 2.0.8+: its public interface
+        if (class_exists('Tegatai_Bakkuappu') && Tegatai_Bakkuappu::available()) {
+            $s = Tegatai_Bakkuappu::status();
+            if (!$s) return null;
+            return [
+                'v' => (string) $s['version'], 'db' => (int) $s['last_db'], 'files' => (int) $s['last_files'],
+                'count' => (int) $s['count'], 'size' => (int) $s['size'], 'mode' => (string) $s['mode'],
+                'schedule' => (string) $s['schedule'], 'job' => (string) ($s['job']['status'] ?? ''), 'job_time' => (int) ($s['job']['time'] ?? 0),
+            ];
+        }
         if (!defined('BAKKUAPPU_VERSION') || !class_exists('Bakkuappu\\Storage\\VaultManager')) return null;
         $out = ['v' => (string) BAKKUAPPU_VERSION, 'db' => 0, 'files' => 0, 'count' => 0, 'size' => 0, 'mode' => '', 'schedule' => '', 'job' => '', 'job_time' => 0];
         try {
@@ -850,6 +860,7 @@ class Tegatai_Hive {
         $newest = max($backup, $bkp ? (int) $bkp['db'] : 0);
         if ($newest < time() - 8 * DAY_IN_SECONDS) $warn[] = 'no_recent_backup';
         if ($bkp && in_array($bkp['job'], ['error', 'aborted'], true)) $warn[] = 'bakkuappu_job';
+        if (class_exists('Tegatai_Vuln_Check') && Tegatai_Vuln_Check::enabled() && Tegatai_Vuln_Check::results()['items']) $warn[] = 'vulnerabilities';
         // Result of the last web check of the vault (Server tab); no HTTP request from here
         $vault_check = get_transient('tegatai_companion_check');
         if ($bkp && is_array($vault_check) && ($vault_check['Bakkuappu'] ?? '') === 'open') $warn[] = 'bakkuappu_vault';
@@ -974,6 +985,7 @@ class Tegatai_Hive {
             'hive_queue'       => __('Hive messages undelivered for over 2 hours', 'tegatai-secure'),
             'bakkuappu_job'    => __('last Bakkuappu job failed', 'tegatai-secure'),
             'bakkuappu_vault'  => __('Bakkuappu vault reachable from the web', 'tegatai-secure'),
+            'vulnerabilities'  => __('known vulnerabilities in installed software', 'tegatai-secure'),
         ];
         return $labels[$code] ?? $code;
     }

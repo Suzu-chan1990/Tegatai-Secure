@@ -129,6 +129,8 @@ class Tegatai_Log_Chain {
             if (!isset($chains[$id]) || !hash_equals($chains[$id], (string) $a['hash'])) $res['anchors_bad'][] = $a;
         }
         $res['ok'] = !$res['first_bad'] && !$res['anchors_bad'];
+        // Security incident (e.g. Bakkuappu makes a database snapshot)
+        if (!$res['ok']) do_action('tegatai_incident', 'log_chain', $res['first_bad'] ? 'entry #' . (int) $res['first_bad'] : 'anchor mismatch');
         return $res;
     }
 

@@ -4010,3 +4010,399 @@ msgstr "d.m. H:i"
 #, php-format
 msgid "Hide column %s"
 msgstr "Spalte %s verbergen"
+
+#: includes
+#, php-format
+msgid "%d could not be checked"
+msgstr "%d konnten nicht geprüft werden"
+
+#: includes
+msgid "Access denied: your IP address is on a public block list."
+msgstr "Zugriff verweigert: Deine IP-Adresse steht auf einer öffentlichen Sperrliste."
+
+#: includes
+msgid "At least one list could not be updated, see the table."
+msgstr "Mindestens eine Liste konnte nicht aktualisiert werden, siehe Tabelle."
+
+#: includes
+msgid "Attackers of the last 48 hours (blocklist.de)"
+msgstr "Angreifer der letzten 48 Stunden (blocklist.de)"
+
+#: includes
+msgid "Block lists updated."
+msgstr "Sperrlisten aktualisiert."
+
+#: includes
+msgid "Blocks"
+msgstr "Sperrt"
+
+#: includes
+msgid "Component"
+msgstr "Komponente"
+
+#: includes
+msgid "Details"
+msgstr "Details"
+
+#: includes
+msgid "Downloads public block lists twice a day and checks every request locally against them. Visitor IPs never leave the server."
+msgstr "Lädt zweimal täglich öffentliche Sperrlisten und prüft jede Anfrage lokal dagegen. Besucher-IPs verlassen den Server nie."
+
+#: includes
+msgid "Entries"
+msgstr "Einträge"
+
+#: includes
+msgid "Fix"
+msgstr "Behebung"
+
+#: includes
+msgid "Installed"
+msgstr "Installiert"
+
+#: includes
+msgid "Known Vulnerabilities (WPVulnerability)"
+msgstr "Bekannte Sicherheitslücken (WPVulnerability)"
+
+#: includes
+#, php-format
+msgid "Last check: %1$s · %2$d items checked"
+msgstr "Letzte Prüfung: %1$s · %2$d Komponenten geprüft"
+
+#: includes
+msgid "List"
+msgstr "Liste"
+
+#: includes
+msgid "Login, XML-RPC and comments only"
+msgstr "Nur Login, XML-RPC und Kommentare"
+
+#: includes
+msgid "No known vulnerabilities in the installed versions."
+msgstr "Keine bekannten Sicherheitslücken in den installierten Versionen."
+
+#: includes
+msgid "Not checked yet. The check runs with the daily maintenance job, or now with the button."
+msgstr "Noch nicht geprüft. Die Prüfung läuft mit der täglichen Wartung oder jetzt über den Button."
+
+#: includes
+msgid "Off by default. When enabled, the slugs of your installed plugins and themes and the WordPress version are sent once a day to wpvulnerability.net to look up known vulnerabilities. No other data is sent."
+msgstr "Standardmäßig aus. Wenn aktiviert, werden die Slugs deiner installierten Plugins und Themes sowie die WordPress-Version einmal täglich an wpvulnerability.net gesendet, um bekannte Sicherheitslücken nachzuschlagen. Sonst werden keine Daten gesendet."
+
+#: includes
+msgid "Severity"
+msgstr "Schweregrad"
+
+#: includes
+msgid "Sources: Spamhaus DROP (spamhaus.org), blocklist.de, Tor Project (check.torproject.org). Only the lists are downloaded; nothing about your site or your visitors is sent."
+msgstr "Quellen: Spamhaus DROP (spamhaus.org), blocklist.de, Tor Project (check.torproject.org). Es werden nur die Listen heruntergeladen; über deine Seite oder deine Besucher wird nichts gesendet."
+
+#: includes
+msgid "Spamhaus DROP (networks run by criminals) always blocks the whole site. A list that could not be renewed for 7 days blocks nothing. Logged-in administrators, whitelisted IPs, the Hive allowlist and private networks are never blocked."
+msgstr "Spamhaus DROP (Netze von Kriminellen) sperrt immer die ganze Seite. Eine Liste, die 7 Tage lang nicht erneuert werden konnte, sperrt nichts. Eingeloggte Administratoren, IPs auf der Whitelist, die Hive-Allowlist und private Netze werden nie gesperrt."
+
+#: includes
+msgid "Switch on the daily vulnerability check above to compare WordPress, your plugins and themes with the WPVulnerability database."
+msgstr "Schalte oben die tägliche Schwachstellenprüfung ein, um WordPress, deine Plugins und Themes mit der WPVulnerability-Datenbank abzugleichen."
+
+#: includes
+msgid "Threat Intelligence (public block lists)"
+msgstr "Threat Intelligence (öffentliche Sperrlisten)"
+
+#: includes
+msgid "Tor exit nodes"
+msgstr "Tor-Exit-Nodes"
+
+#: includes
+msgid "Update lists now"
+msgstr "Listen jetzt aktualisieren"
+
+#: includes
+msgid "Updated"
+msgstr "Aktualisiert"
+
+#: includes
+msgid "Use public block lists"
+msgstr "Öffentliche Sperrlisten nutzen"
+
+#: includes
+msgid "Vulnerability"
+msgstr "Sicherheitslücke"
+
+#: includes
+msgid "Whole site"
+msgstr "Ganze Seite"
+
+#: includes
+msgid "active"
+msgstr "aktiv"
+
+#: includes
+msgid "critical"
+msgstr "kritisch"
+
+#: includes
+msgid "high"
+msgstr "hoch"
+
+#: includes
+msgid "known vulnerabilities in installed software"
+msgstr "bekannte Sicherheitslücken in installierter Software"
+
+#: includes
+msgid "low"
+msgstr "niedrig"
+
+#: includes
+msgid "medium"
+msgstr "mittel"
+
+#: includes
+msgid "no fix yet – deactivate or replace"
+msgstr "noch kein Fix – deaktivieren oder ersetzen"
+
+#: includes
+msgid "not downloaded yet"
+msgstr "noch nicht heruntergeladen"
+
+#: includes
+msgid "off"
+msgstr "aus"
+
+#: includes
+msgid "previous list stays active"
+msgstr "bisherige Liste bleibt aktiv"
+
+#: includes
+#, php-format
+msgid "update to %s or newer"
+msgstr "auf %s oder neuer aktualisieren"
+
+#: includes
+#, php-format
+msgid "update to a version after %s"
+msgstr "auf eine Version nach %s aktualisieren"
+
+#: includes
+msgid "Off by default. When enabled, the slugs of your installed plugins and themes that are hosted on WordPress.org and the WordPress version are sent once a day to wpvulnerability.net to look up known vulnerabilities. Private plugins and themes are never sent. No other data is sent."
+msgstr "Standardmäßig aus. Wenn aktiviert, werden die Slugs deiner installierten Plugins und Themes, die auf WordPress.org liegen, sowie die WordPress-Version einmal täglich an wpvulnerability.net gesendet, um bekannte Sicherheitslücken nachzuschlagen. Private Plugins und Themes werden nie gesendet. Sonst werden keine Daten gesendet."
+
+#: includes
+#, php-format
+msgid "Not checked (not on WordPress.org, their names are never sent): %s"
+msgstr "Nicht geprüft (nicht auf WordPress.org, ihre Namen werden nie gesendet): %s"
+
+#: includes
+msgid "not checked (time limit) – run the check again"
+msgstr "nicht geprüft (Zeitlimit) – Prüfung erneut starten"
+
+#: includes
+#, php-format
+msgid "sent, no answer (%s)"
+msgstr "gesendet, keine Antwort (%s)"
+
+#: includes
+msgid "checked"
+msgstr "geprüft"
+
+#: includes
+msgid "not sent (time limit), next run"
+msgstr "nicht gesendet (Zeitlimit), nächster Lauf"
+
+#: includes
+msgid "not sent – not on WordPress.org"
+msgstr "nicht gesendet – nicht auf WordPress.org"
+
+#: includes
+#, php-format
+msgid "Overview: %1$d sent, %2$d not sent, %3$d without answer"
+msgstr "Übersicht: %1$d gesendet, %2$d nicht gesendet, %3$d ohne Antwort"
+
+#: includes
+msgid "Only the column \"Sent as\" leaves the site (for WordPress the version number). Plugins and themes that are not on WordPress.org are never sent."
+msgstr "Nur die Spalte „Gesendet als“ verlässt die Seite (bei WordPress die Versionsnummer). Plugins und Themes, die nicht auf WordPress.org liegen, werden nie gesendet."
+
+#: includes
+msgid "Sent as"
+msgstr "Gesendet als"
+
+#: includes/admin.php
+msgid "Findings"
+msgstr "Funde"
+
+#: includes/admin.php
+msgid "No scan has run yet."
+msgstr "Es lief noch kein Scan."
+
+#: includes/admin.php
+msgid "Settings"
+msgstr "Einstellungen"
+
+#: includes/admin.php
+#, php-format
+msgid "Findings of the last scan (%d)"
+msgstr "Funde des letzten Scans (%d)"
+
+#: includes/admin.php
+msgid "Functions like eval() or shell_exec() also appear in legitimate developer tools. Folders you trust can be excluded in the scanner configuration."
+msgstr "Funktionen wie eval() oder shell_exec() kommen auch in seriösen Entwickler-Tools vor. Ordner, denen du vertraust, kannst du in der Scanner-Konfiguration ausschließen."
+
+#: includes/admin.php
+msgid "No suspicious files found."
+msgstr "Keine verdächtigen Dateien gefunden."
+
+#: includes/admin.php
+msgid "Last scan"
+msgstr "Letzter Scan"
+
+#: includes/admin.php
+msgid "Files checked"
+msgstr "Geprüfte Dateien"
+
+#: includes/admin.php
+msgid "time limit, next run"
+msgstr "Zeitlimit, nächster Lauf"
+
+#: includes/admin.php
+msgid "Only the grey code under each name leaves the site (for WordPress the version number). Plugins and themes that are not on WordPress.org are never sent."
+msgstr "Nur der graue Code unter jedem Namen verlässt die Seite (bei WordPress die Versionsnummer). Plugins und Themes, die nicht auf WordPress.org liegen, werden nie gesendet."
+
+#: includes/admin.php
+msgid "Sent, no answer"
+msgstr "Gesendet, keine Antwort"
+
+#: includes/admin.php
+msgid "Not sent – not on WordPress.org"
+msgstr "Nicht gesendet – nicht auf WordPress.org"
+
+#: includes/bakkuappu_bridge.php
+msgid "Bakkuappu 2.0.8 or newer is not active."
+msgstr "Bakkuappu 2.0.8 oder neuer ist nicht aktiv."
+
+#: includes/bakkuappu_bridge.php
+msgid "Bakkuappu has no key for backups."
+msgstr "Bakkuappu hat keinen Schlüssel für Backups."
+
+#: includes/bakkuappu_bridge.php
+msgid "Bakkuappu has no schedule."
+msgstr "Bakkuappu hat keinen Zeitplan."
+
+#: includes/bakkuappu_bridge.php
+msgid "The last Bakkuappu job failed."
+msgstr "Der letzte Bakkuappu-Auftrag ist fehlgeschlagen."
+
+#: includes/bakkuappu_bridge.php
+msgid "Bakkuappu has not made a backup yet."
+msgstr "Bakkuappu hat noch kein Backup gemacht."
+
+#: includes/bakkuappu_bridge.php
+msgid "The newest Bakkuappu backup is older than 8 days."
+msgstr "Das neueste Bakkuappu-Backup ist älter als 8 Tage."
+
+#: includes/bakkuappu_bridge.php
+msgid "Bakkuappu is active. Update it to version 2.0.8 or newer so Tegatai can work together with it (backup handover, snapshots on incidents)."
+msgstr "Bakkuappu ist aktiv. Aktualisiere es auf Version 2.0.8 oder neuer, damit Tegatai mit ihm zusammenarbeiten kann (Backup-Übergabe, Snapshots bei Vorfällen)."
+
+#: includes/bakkuappu_bridge.php
+msgid "Bakkuappu backup started in the background. Its progress is in the Bakkuappu log."
+msgstr "Bakkuappu-Backup im Hintergrund gestartet. Den Fortschritt siehst du im Bakkuappu-Protokoll."
+
+#: includes/bakkuappu_bridge.php
+msgid "The Bakkuappu backup could not be started."
+msgstr "Das Bakkuappu-Backup konnte nicht gestartet werden."
+
+#: includes/bakkuappu_bridge.php
+msgid "post-quantum key"
+msgstr "Post-Quanten-Schlüssel"
+
+#: includes/bakkuappu_bridge.php
+msgid "public key (X25519)"
+msgstr "öffentlicher Schlüssel (X25519)"
+
+#: includes/bakkuappu_bridge.php
+msgid "master key"
+msgstr "Master-Key"
+
+#: includes/bakkuappu_bridge.php
+msgid "Key"
+msgstr "Schlüssel"
+
+#: includes/bakkuappu_bridge.php
+msgid "incremental daily"
+msgstr "inkrementell täglich"
+
+#: includes/bakkuappu_bridge.php
+msgid "Newest database backup"
+msgstr "Neuestes Datenbank-Backup"
+
+#: includes/bakkuappu_bridge.php
+msgid "Newest files backup"
+msgstr "Neuestes Datei-Backup"
+
+#: includes/bakkuappu_bridge.php
+msgid "successful"
+msgstr "erfolgreich"
+
+#: includes/bakkuappu_bridge.php
+msgid "failed"
+msgstr "fehlgeschlagen"
+
+#: includes/bakkuappu_bridge.php
+msgid "aborted"
+msgstr "abgebrochen"
+
+#: includes/bakkuappu_bridge.php
+msgid "running"
+msgstr "läuft"
+
+#: includes/bakkuappu_bridge.php
+msgid "Last job"
+msgstr "Letzter Auftrag"
+
+#: includes/bakkuappu_bridge.php
+msgid "Back up database now"
+msgstr "Datenbank jetzt sichern"
+
+#: includes/bakkuappu_bridge.php
+msgid "Open Bakkuappu"
+msgstr "Bakkuappu öffnen"
+
+#: includes/bakkuappu_bridge.php
+msgid "A Bakkuappu job is running right now."
+msgstr "Gerade läuft ein Bakkuappu-Auftrag."
+
+#: includes/bakkuappu_bridge.php
+msgid "Working together"
+msgstr "Zusammenarbeit"
+
+#: includes/bakkuappu_bridge.php
+msgid "Tegatai and Bakkuappu both make their scheduled backups (switched on below)."
+msgstr "Tegatai und Bakkuappu machen beide ihre geplanten Backups (unten eingeschaltet)."
+
+#: includes/bakkuappu_bridge.php
+msgid "Bakkuappu backs up reliably: scheduled Tegatai backups are paused. If Bakkuappu stops backing up, Tegatai takes over again by itself."
+msgstr "Bakkuappu sichert zuverlässig: Geplante Tegatai-Backups sind pausiert. Hört Bakkuappu auf zu sichern, übernimmt Tegatai von selbst wieder."
+
+#: includes/bakkuappu_bridge.php
+msgid "Scheduled Tegatai backups keep running:"
+msgstr "Geplante Tegatai-Backups laufen weiter:"
+
+#: includes/bakkuappu_bridge.php
+msgid "Keep scheduled Tegatai backups"
+msgstr "Geplante Tegatai-Backups behalten"
+
+#: includes/bakkuappu_bridge.php
+msgid "Off: Tegatai pauses its scheduled backups while Bakkuappu backs up reliably. On: both plugins make their own backups."
+msgstr "Aus: Tegatai pausiert seine geplanten Backups, solange Bakkuappu zuverlässig sichert. An: Beide Plugins machen ihre eigenen Backups."
+
+#: includes/bakkuappu_bridge.php
+msgid "Snapshot on security incidents"
+msgstr "Snapshot bei Sicherheitsvorfällen"
+
+#: includes/bakkuappu_bridge.php
+msgid "When Tegatai quarantines a file or finds the log chain broken, it asks Bakkuappu for a database backup (at most one every 6 hours)."
+msgstr "Wenn Tegatai eine Datei in Quarantäne verschiebt oder die Log-Kette beschädigt findet, lässt es Bakkuappu ein Datenbank-Backup machen (höchstens eins alle 6 Stunden)."
+
+#: includes/bakkuappu_bridge.php
+msgid "Manual Tegatai backups, the key download and the recovery sheet below always stay available. Restores are only done in Bakkuappu itself."
+msgstr "Manuelle Tegatai-Backups, der Schlüssel-Download und das Recovery-Sheet unten bleiben immer verfügbar. Wiederherstellen geht nur in Bakkuappu selbst."

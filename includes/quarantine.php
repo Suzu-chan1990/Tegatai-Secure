@@ -144,6 +144,8 @@ class Tegatai_Quarantine {
             return ['ok'=>false, 'error'=>'remove_failed'];
         }
         if (class_exists('Tegatai_Logger')) Tegatai_Logger::log('QUARANTINE', 'File quarantined: ' . $abs);
+        // Security incident (e.g. Bakkuappu makes a database snapshot)
+        do_action('tegatai_incident', 'quarantine', basename($abs));
 
         return ['ok' => true, 'id' => $id];
     }

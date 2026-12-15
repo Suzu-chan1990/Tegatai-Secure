@@ -45,6 +45,8 @@ class Tegatai_Backup {
     public function cron_job() {
         $ops = tegatai_get_setting('tegatai_options');
         if (empty($ops['enable_auto_backup'])) return;
+        // Bakkuappu backs up reliably: the scheduled Tegatai backup pauses (see bakkuappu_bridge.php)
+        if (class_exists('Tegatai_Bakkuappu') && Tegatai_Bakkuappu::skip_scheduled_backup()) return;
         $freq = isset($ops['backup_frequency']) ? $ops['backup_frequency'] : 'daily';
         if ($freq === 'weekly' && gmdate('N') != 1) return;
         $this->create_db_backup('cron');

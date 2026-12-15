@@ -4,8 +4,10 @@ if (!defined('ABSPATH')) { exit; }
 /**
  * Read-only check of the installed plugins against the official checksums of WordPress.org
  * (downloads.wordpress.org/plugin-checksums/<slug>/<version>.json). Only plugins hosted on
- * WordPress.org can be checked; others are listed as "not checkable". Tegatai never changes
- * plugin files; a damaged plugin is repaired by reinstalling it.
+ * WordPress.org can be checked; others are listed as "not checkable" and never sent (the list
+ * of hosted plugins comes from the WordPress update check, see Tegatai_Vuln_Check::wporg_hosted();
+ * plugins with their own "Update URI" are skipped too). Tegatai never changes plugin files;
+ * a damaged plugin is repaired by reinstalling it.
  */
 class Tegatai_Plugin_Integrity {
     const MAX_EXTRA = 100; // extra files listed per plugin
@@ -17,24 +19,36 @@ class Tegatai_Plugin_Integrity {
         if (!function_exists('get_plugins')) {
             require_once ABSPATH . 'wp-admin/includes/plugin.php';
         }
-        if (function_exists('set_time_limit')) {
-            @set_time_limit(300); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- may be disabled on the host
-        }
+        // No set_time_limit(): within a web request the check stops a few seconds before the
+        // PHP time limit and lists the rest as "not checked"; the checksums already fetched are
+        // cached, so the next run gets further. WP-CLI has no time limit.
+        $limit = (int) ini_get('max_execution_time');
+        $deadline = $limit > 0 ? microtime(true) + max(10, $limit - 10) : 0;
 
-        $out = ['plugins' => [], 'checked' => 0, 'issues' => 0, 'unverifiable' => 0];
+        $out = ['plugins' => [], 'checked' => 0, 'issues' => 0, 'unverifiable' => 0, 'skipped' => 0];
+        $hosted = class_exists('Tegatai_Vuln_Check') ? Tegatai_Vuln_Check::wporg_hosted()['plugin'] : [];
         foreach (get_plugins() as $file => $data) {
             $slug = dirname($file);
             $version = (string) ($data['Version'] ?? '');
             $row = ['file' => $file, 'name' => (string) ($data['Name'] ?? $file), 'version' => $version, 'status' => '', 'modified' => [], 'missing' => [], 'extra' => []];
 
-            if ($slug === '.' || $version === '') {
+            if ($deadline && microtime(true) > $deadline) {
+                $row['status'] = 'skipped';
+                $out['skipped']++;
+                $out['plugins'][] = $row;
+                continue;
+            }
+
+            // Private plugins (unknown to WordPress.org or with their own Update URI): never sent
+            $private = !isset($hosted[$file]) || (class_exists('Tegatai_Vuln_Check') && Tegatai_Vuln_Check::own_update_uri((string) ($data['UpdateURI'] ?? '')));
+            if ($slug === '.' || $version === '' || $private) {
                 $row['status'] = 'unverifiable';
                 $out['unverifiable']++;
                 $out['plugins'][] = $row;
                 continue;
             }
 
-            $sums = self::checksums($slug, $version);
+            $sums = self::checksums((string) $hosted[$file], $version);
             if ($sums === null) {
                 $row['status'] = 'unverifiable';
                 $out['unverifiable']++;

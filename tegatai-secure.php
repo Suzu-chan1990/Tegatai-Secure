@@ -3,7 +3,7 @@
  * Plugin Name: Tegatai Secure
  * Plugin URI: https://anime-mitsuketa.tokyo/
  * Description: Firewall, login protection with 2FA, anti-spam, scanners, server rules, encrypted database backups and IP ban sharing between your own sites.
- * Version: 2.3.3
+ * Version: 2.3.4
  * Author: Saguya
  * License: GPLv2 or later
  * Text Domain: tegatai-secure
@@ -185,7 +185,7 @@ function tegatai_install_db() {
 register_activation_hook( __FILE__, 'tegatai_install_db' );
 
 
-define( 'TEGATAI_VERSION', '2.3.3' );
+define( 'TEGATAI_VERSION', '2.3.4' );
 define( 'TEGATAI_FILE', __FILE__ );
 define( 'TEGATAI_PATH', plugin_dir_path( __FILE__ ) );
 define( 'TEGATAI_URL', plugin_dir_url( __FILE__ ) );
@@ -581,6 +581,8 @@ require_once TEGATAI_PATH . 'includes/cron_monitor.php';
 require_once TEGATAI_PATH . 'includes/option_scanner.php';
 require_once TEGATAI_PATH . 'includes/core_integrity.php';
 require_once TEGATAI_PATH . 'includes/plugin_integrity.php';
+require_once TEGATAI_PATH . 'includes/vuln_check.php';
+require_once TEGATAI_PATH . 'includes/bakkuappu_bridge.php';
 require_once TEGATAI_PATH . 'includes/timeline.php';
 require_once TEGATAI_PATH . 'includes/quarantine.php';
 require_once TEGATAI_PATH . 'includes/cron.php';
@@ -594,6 +596,7 @@ require_once TEGATAI_PATH . 'includes/logger.php';
 require_once TEGATAI_PATH . 'includes/mask.php';
 require_once TEGATAI_PATH . 'includes/bans.php';
 require_once TEGATAI_PATH . 'includes/geoip.php';
+require_once TEGATAI_PATH . 'includes/threat_feeds.php';
 require_once TEGATAI_PATH . 'includes/firewall.php';
 require_once TEGATAI_PATH . 'includes/hardening.php';
 require_once TEGATAI_PATH . 'includes/headers.php';
@@ -1011,6 +1014,7 @@ class Tegatai_Security_Core {
         wp_clear_scheduled_hook('tegatai_hive_flush');
         wp_clear_scheduled_hook('tegatai_hive_status_cron');
         wp_clear_scheduled_hook('tegatai_abuseipdb_send');
+        wp_clear_scheduled_hook('tegatai_threat_feeds_update');
         wp_clear_scheduled_hook('tegatai_mask_files_check');
         wp_unschedule_hook('tegatai_bg_scan_chunk');
         delete_option('tegatai_env_version');

@@ -105,6 +105,12 @@ class Tegatai_Firewall {
             wp_die('Banned', '403', ['response' => 403]);
         }
 
+        // Public threat feeds (local lookup). Logged-in administrators pass, so an admin on Tor
+        // or behind a listed address can still switch it off.
+        if (class_exists('Tegatai_Threat_Feeds') && Tegatai_Threat_Feeds::enabled($ops) && !current_user_can('manage_options')) {
+            $this->check_threat_feeds($ops);
+        }
+
         // GeoIP
         if (Tegatai_GeoIP::enabled($ops)) {
             $this->check_geoip($ops);
@@ -182,6 +188,27 @@ class Tegatai_Firewall {
         $d['uri'] = $u; 
         $d['ua']  = tegatai_server_raw('HTTP_USER_AGENT', 1024); 
         $this->recursive_scan($d); 
+    }
+
+    // Login, XML-RPC and comment requests (the "login" mode of the threat feeds).
+    private function is_feed_login_context() {
+        if ($this->is_login_request()) return true;
+        $path = (string) wp_parse_url(tegatai_server_raw('REQUEST_URI'), PHP_URL_PATH);
+        if (substr($path, -10) === 'xmlrpc.php') return true;
+        return tegatai_server('REQUEST_METHOD') === 'POST' && substr($path, -20) === 'wp-comments-post.php';
+    }
+
+    private function check_threat_feeds($ops) {
+        $ip = $this->get_client_ip();
+        if ($this->is_protected_ip($ip)) return;
+        // Whitelists, the Hive allowlist and recent admin IPs are never blocked
+        if (class_exists('Tegatai_Hive') && Tegatai_Hive::is_protected_ip($ip)) return;
+        $feed = Tegatai_Threat_Feeds::match($ip, $this->is_feed_login_context(), $ops);
+        if ($feed === '') return;
+        if (class_exists('Tegatai_Logger')) Tegatai_Logger::log('FEED-BLK', 'Blocked by threat feed: ' . Tegatai_Threat_Feeds::FEEDS[$feed]['label']);
+        status_header(403);
+        nocache_headers();
+        wp_die(esc_html__('Access denied: your IP address is on a public block list.', 'tegatai-secure'), '403', ['response' => 403]);
     }
 
     private function check_geoip($ops) {
